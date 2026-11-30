@@ -62,3 +62,10 @@ The DLL appends to `eos-shim.log` next to itself. `EOSSHIM_LOG=0` disables it.
 `EOSSHIM_AC` selects the anti-cheat client policy: `null` (default, the session
 is refused), `off`, `echo`, or `probe:<hex>` for capture runs. Both are read
 from the environment at first use.
+
+## Voice proxy build
+
+Run `./build_voice_linux.sh` to build a variant that forwards login and RTC to
+the original EOS SDK. It uses the local anti-cheat client implementation. Copy
+the original SDK as `EOSSDK-Original.dll` beside `ROB RUN.exe`, then copy
+`bin/voice/EOSSDK-Win64-Shipping.dll` into `ROB RUN_Data/Plugins/x86_64/`.
