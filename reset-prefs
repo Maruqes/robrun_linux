@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# Move the game's local profile aside so the next launch starts from a clean
+# one: player_prefs -> player_prefs.old inside the Proton prefix.
+#
+#   ./reset-prefs            discover, ask, rename
+#   ./reset-prefs --print    show the paths only, change nothing
+#   ./reset-prefs --undo     put the newest backup back as player_prefs
+#   ./reset-prefs --yes      do not ask
+#   ./reset-prefs --launch   start the game through Steam afterwards
+#
+# Discovery overrides: --data-dir DIR (the game folder under LocalLow/Kefir)
+# or DATA_DIR. The Wine prefix is derived from that folder.
+
+set -euo pipefail
+
+mode=reset
+assume_yes=0
+do_launch=0
+data_dir=${DATA_DIR:-}
+
+STEAM_ROOTS=()
+LIBRARIES=()
+DATA_DIRS=()
+
+say() { printf '[*] %s\n' "$1"; }
+warn() { printf '[!] %s\n' "$1" >&2; }
+die() { printf '[!] %s\n' "$1" >&2; exit 1; }
+
+usage() {
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --print) mode=print ;;
+        --undo) mode=undo ;;
+        --yes | -y) assume_yes=1 ;;
+        --launch) do_launch=1 ;;
+        --data-dir=*) data_dir=${1#*=} ;;
+        --data-dir)
+            [ $# -ge 2 ] || die "--data-dir needs a path"
+            data_dir=$2
+            shift
+            ;;
+        --help | -h) usage; exit 0 ;;
+        *) die "unknown option: $1 (try --help)" ;;
+    esac
+    shift
+done
+
+# -- Steam discovery --------------------------------------------------------
+
+add_root() {
+    local resolved existing
+    [ -n "$1" ] || return 0
+    resolved=$(readlink -f "$1" 2>/dev/null) || return 0
+    [ -d "$resolved/steamapps" ] || return 0
+    for existing in "${STEAM_ROOTS[@]}"; do
+        [ "$existing" = "$resolved" ] && return 0
+    done
+    STEAM_ROOTS+=("$resolved")
+}
+
+add_library() {
+    local resolved existing
+    [ -n "$1" ] || return 0
+    resolved=$(readlink -f "$1" 2>/dev/null) || return 0
+    [ -d "$resolved/common" ] || return 0
+    for existing in "${LIBRARIES[@]}"; do
+        [ "$existing" = "$resolved" ] && return 0
+    done
+    LIBRARIES+=("$resolved")
+}
+
+# The game writes %USERPROFILE%\AppData\LocalLow\Kefir\ROB RUN, which lives in
+# <library>/compatdata/<appid>/pfx/drive_c/users/<user>/ on Linux.
+collect_data_dirs() {
+    local root library user candidate existing
+    for library in "${LIBRARIES[@]}"; do
+        for user in "$library"/compatdata/*/pfx/drive_c/users/*; do
+            [ -d "$user" ] || continue
+            for candidate in "$user/AppData/LocalLow/Kefir"/*; do
+                [ -d "$candidate" ] || continue
+                for existing in "${DATA_DIRS[@]}"; do
+                    [ "$existing" = "$candidate" ] && continue 2
+                done
+                DATA_DIRS+=("$(readlink -f "$candidate")")
+            done
+        done
+    done
+}
+
+discover() {
+    local root vdf path
+
+    if [ -n "$data_dir" ]; then
+        [ -d "$data_dir" ] || die "game data folder not found: $data_dir"
+        data_dir=$(readlink -f "$data_dir")
+        return
+    fi
+
+    add_root "$HOME/.local/share/Steam"
+    add_root "$HOME/.steam/root"
+    add_root "$HOME/.steam/steam"
+    add_root "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam"
+    [ ${#STEAM_ROOTS[@]} -gt 0 ] ||
+        die "no Steam installation found; pass --data-dir DIR"
+
+    for root in "${STEAM_ROOTS[@]}"; do
+        add_library "$root/steamapps"
+        vdf=$root/steamapps/libraryfolders.vdf
+        [ -f "$vdf" ] || continue
+        while IFS= read -r path; do
+            add_library "$path/steamapps"
+        done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$vdf")
+    done
+
+    collect_data_dirs
+
+    case ${#DATA_DIRS[@]} in
+        0) die "no game data folder under any Proton prefix; pass --data-dir DIR" ;;
+        1) data_dir=${DATA_DIRS[0]} ;;
+        *)
+            warn "more than one game data folder; pass --data-dir with one of:"
+            printf '      %s\n' "${DATA_DIRS[@]}" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# <library>/compatdata/<appid>/pfx/drive_c/users/<user>/AppData/LocalLow/Kefir/<game>
+pfx_for() {
+    local probe=$1
+    while [ "$probe" != "/" ] && [ -n "$probe" ]; do
+        case $(basename "$probe") in
+            pfx) printf '%s\n' "$probe"; return 0 ;;
+        esac
+        probe=$(dirname "$probe")
+    done
+    return 1
+}
+
+# Match argv[0] only; a shell or editor whose arguments mention the name is not
+# the game.
+game_pid() {
+    local dir pid argv0
+    local -a argv
+    [ -n "$game_exe" ] || return 1
+    for dir in /proc/[0-9]*; do
+        pid=${dir#/proc/}
+        mapfile -d '' -t argv 2>/dev/null <"$dir/cmdline" || continue
+        [ ${#argv[@]} -gt 0 ] || continue
+        argv0=${argv[0]##*[\\/]}
+        [ "${argv0,,}" = "${game_exe,,}" ] && { printf '%s\n' "$pid"; return 0; }
+    done
+    return 1
+}
+
+confirm() {
+    local reply
+    if [ "$assume_yes" -eq 1 ] || [ ! -t 0 ]; then
+        return 0
+    fi
+    printf '[?] %s [Y/n] ' "$1"
+    read -r reply
+    case ${reply:-y} in
+        y | Y | yes | YES) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# -- reset / undo -----------------------------------------------------------
+
+# Keep an earlier backup instead of destroying it; a second reset then rotates
+# player_prefs.old -> player_prefs.old.<timestamp>.
+rotate_old() {
+    local old=$1 stamp
+    [ -e "$old" ] || return 0
+    stamp=$(date +%Y%m%d-%H%M%S)
+    mv "$old" "$old.$stamp"
+    say "previous backup kept as $(basename "$old").$stamp"
+}
+
+reset_prefs() {
+    local prefs=$data_dir/player_prefs
+    local old=$data_dir/player_prefs.old
+
+    [ -d "$prefs" ] || die "nothing to reset: $prefs does not exist"
+
+    rotate_old "$old"
+    mv "$prefs" "$old"
+    say "moved player_prefs -> player_prefs.old"
+    say "the next launch writes a fresh profile"
+    [ ! -d "$data_dir/settings" ] ||
+        say "left settings/ alone; it holds resolution and account options"
+}
+
+undo_prefs() {
+    local prefs=$data_dir/player_prefs
+    local old=$data_dir/player_prefs.old
+    local stamp
+
+    [ -d "$old" ] || die "no backup at $old"
+    if [ -e "$prefs" ]; then
+        stamp=$(date +%Y%m%d-%H%M%S)
+        mv "$prefs" "$prefs.new.$stamp"
+        say "current profile kept as $(basename "$prefs").new.$stamp"
+    fi
+    mv "$old" "$prefs"
+    say "restored player_prefs from player_prefs.old"
+}
+
+launch_game() {
+    local appid steam
+    appid=$(basename "$(dirname "$(pfx_for "$data_dir")")")
+    case $appid in
+        '' | *[!0-9]*) warn "cannot read an appid from the prefix; launch from Steam"; return 1 ;;
+    esac
+    for steam in steam flatpak; do
+        command -v "$steam" >/dev/null 2>&1 || continue
+        if [ "$steam" = flatpak ]; then
+            say "launching appid $appid with flatpak Steam"
+            flatpak run com.valvesoftware.Steam -applaunch "$appid" &
+        else
+            say "launching appid $appid with steam -applaunch"
+            steam -applaunch "$appid" &
+        fi
+        return 0
+    done
+    warn "Steam not on PATH; launch the game from the Steam library"
+    return 1
+}
+
+# -- main -------------------------------------------------------------------
+
+discover
+
+game_exe=$(basename "$data_dir").exe
+
+if [ "$mode" = print ]; then
+    say "discovered"
+    printf '  data dir     %s\n' "$data_dir"
+    printf '  player prefs %s\n' "$data_dir/player_prefs"
+    printf '  backup       %s\n' "$data_dir/player_prefs.old"
+    printf '  game exe     %s\n' "$game_exe"
+    [ -d "$data_dir/player_prefs" ] ||
+        printf '  state        already reset (no player_prefs)\n'
+    exit 0
+fi
+
+pid=$(game_pid) || pid=
+[ -z "$pid" ] || die "the game is running (pid $pid); close it first"
+
+if [ "$mode" = undo ]; then
+    undo_prefs
+    exit 0
+fi
+
+say "discovered"
+printf '  data dir     %s\n' "$data_dir"
+
+confirm "Rename player_prefs to player_prefs.old in $data_dir?" || {
+    say "cancelled"
+    exit 0
+}
+
+reset_prefs
+
+printf '\n[ok] profile reset\n'
+printf '     start the game from Steam (or rerun with --launch)\n'
+printf '     undo: ./reset-prefs --undo\n'
+
+[ "$do_launch" -eq 0 ] || launch_game

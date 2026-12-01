@@ -11,12 +11,15 @@ locally.
 ## Quick start
 
 ```sh
-./build.sh      # MinGW cross-build -> shim/bin/EOSSDK-Win64-Shipping.dll
+./install       # build, test, find Steam, install; top-right UNDETECTED/DETECTED badge
+./build.sh      # MinGW cross-build only -> shim/bin/EOSSDK-Win64-Shipping.dll
 ./tests/run.sh  # host suite: expect 7/7 green
+./reset-prefs   # move player_prefs aside so the next launch starts clean
 ```
 
-Install: see [INSTALL.md](INSTALL.md). Back up the game's original DLL, copy the
-built one into `ROB RUN_Data/Plugins/x86_64/`, launch from Steam.
+Install details: [INSTALL.md](INSTALL.md). The installer backs up the game's
+original DLL, copies the built one into `ROB RUN_Data/Plugins/x86_64/`, and
+checks the badge is compiled in. Launch from Steam.
 
 ## Status
 
@@ -52,6 +55,21 @@ red `DETECTED` (= kick countdown). Needs borderless/windowed.
 ## Logs
 
 `eos-shim.log` next to the DLL. `EOSSHIM_LOG=0` disables it.
+
+## Stuck on a bad local profile
+
+The community fix for a launch that hangs or bounces back is to delete the
+game's `player_prefs`; on Linux it lives inside the Proton prefix:
+
+```
+<library>/compatdata/<appid>/pfx/drive_c/users/<user>/AppData/LocalLow/Kefir/ROB RUN/
+```
+
+`./reset-prefs` finds that folder, refuses to run while the game is up, and
+renames `player_prefs` to `player_prefs.old` (an earlier backup is kept as
+`player_prefs.old.<timestamp>`). `--print` shows the paths, `--undo` puts the
+backup back, `--launch` starts the game through Steam afterwards. `settings/`
+is left alone — it holds resolution and account options.
 
 ## Contribute
 

@@ -1,0 +1,463 @@
+#!/usr/bin/env bash
+# Build the shim and put it in front of the Steam copy of ROB RUN, or take it out.
+#
+#   ./install              build, test when a host compiler exists, install
+#   ./install --print      discover and report only, change nothing
+#   ./install --build-only build, do not touch the game
+#   ./install --uninstall  restore the original EOS SDK DLL
+#   ./install --no-build   reuse shim/bin from a previous build
+#   ./install --no-tests   skip the host suite
+#   ./install --yes        do not ask before writing into the game folder
+#
+# Discovery overrides: --game-dir DIR (the x86_64 plugin folder), --steam-root
+# DIR, or GAME_DIR / STEAM_ROOT. STEAM_APPID skips the appmanifest lookup.
+
+set -euo pipefail
+cd "$(dirname "$0")"
+repo_root=$(pwd -P)
+
+CXX=${CXX:-x86_64-w64-mingw32-g++}
+CC=${CC:-x86_64-w64-mingw32-gcc}
+
+mode=install
+do_build=1
+do_tests=1
+assume_yes=0
+game_dir=${GAME_DIR:-}
+steam_root=${STEAM_ROOT:-}
+
+say() { printf '[*] %s\n' "$1"; }
+warn() { printf '[!] %s\n' "$1" >&2; }
+die() { printf '[!] %s\n' "$1" >&2; exit 1; }
+
+usage() {
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --print) mode=print ;;
+        --uninstall) mode=uninstall ;;
+        --build-only) mode=build ;;
+        --no-build) do_build=0 ;;
+        --no-tests) do_tests=0 ;;
+        --yes | -y) assume_yes=1 ;;
+        --game-dir=*) game_dir=${1#*=} ;;
+        --game-dir)
+            [ $# -ge 2 ] || die "--game-dir needs a path"
+            game_dir=$2
+            shift
+            ;;
+        --steam-root=*) steam_root=${1#*=} ;;
+        --steam-root)
+            [ $# -ge 2 ] || die "--steam-root needs a path"
+            steam_root=$2
+            shift
+            ;;
+        --help | -h) usage; exit 0 ;;
+        *) die "unknown option: $1 (try --help)" ;;
+    esac
+    shift
+done
+
+# -- build ------------------------------------------------------------------
+
+# Package managers differ by distro; print the one this machine can actually
+# run instead of a list of four.
+mingw_hint() {
+    if command -v apt-get >/dev/null 2>&1; then
+        printf 'sudo apt install g++-mingw-w64-x86-64'
+    elif command -v dnf >/dev/null 2>&1; then
+        printf 'sudo dnf install mingw64-gcc-c++'
+    elif command -v pacman >/dev/null 2>&1; then
+        printf 'sudo pacman -S mingw-w64-gcc'
+    elif command -v zypper >/dev/null 2>&1; then
+        printf 'sudo zypper install mingw64-gcc-c++'
+    else
+        printf 'install the MinGW-w64 x86_64 cross toolchain (x86_64-w64-mingw32-g++ and x86_64-w64-mingw32-gcc)'
+    fi
+}
+
+check_build_tools() {
+    local missing=() tool
+    for tool in "$CXX" "$CC"; do
+        command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+    done
+    if [ ${#missing[@]} -gt 0 ]; then
+        warn "missing build tool(s): ${missing[*]}"
+        printf '    The shim is a Windows DLL, so it needs the MinGW-w64 cross compiler.\n' >&2
+        printf '    Install: %s\n' "$(mingw_hint)" >&2
+        exit 1
+    fi
+    if [ ! -f shim/src/exports.inc ] && ! command -v python3 >/dev/null 2>&1; then
+        die "shim/src/exports.inc is missing and python3 is needed to generate it"
+    fi
+}
+
+build_shim() {
+    check_build_tools
+    say "building the shim with $CXX"
+    ./build.sh
+}
+
+run_host_suite() {
+    local host_cxx= candidate
+    for candidate in c++ g++ clang++; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            host_cxx=$candidate
+            break
+        fi
+    done
+    if [ -z "$host_cxx" ]; then
+        warn "no host C++ compiler; skipping the test suite"
+        return
+    fi
+    say "running the host suite with $host_cxx"
+    CXX=$host_cxx ./tests/run.sh || die "host suite failed; nothing was installed"
+}
+
+# -- Steam and game discovery ----------------------------------------------
+
+STEAM_ROOTS=()
+LIBRARIES=()
+PLUGIN_DIRS=()
+
+norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]'; }
+
+add_root() {
+    local resolved existing
+    [ -n "$1" ] || return 0
+    resolved=$(readlink -f "$1" 2>/dev/null) || return 0
+    [ -d "$resolved/steamapps" ] || return 0
+    for existing in "${STEAM_ROOTS[@]}"; do
+        [ "$existing" = "$resolved" ] && return 0
+    done
+    STEAM_ROOTS+=("$resolved")
+}
+
+add_library() {
+    local resolved existing
+    [ -n "$1" ] || return 0
+    resolved=$(readlink -f "$1" 2>/dev/null) || return 0
+    [ -d "$resolved/common" ] || return 0
+    for existing in "${LIBRARIES[@]}"; do
+        [ "$existing" = "$resolved" ] && return 0
+    done
+    LIBRARIES+=("$resolved")
+}
+
+# A plugin directory is <library>/common/<game>/<game>_Data/Plugins/x86_64.
+game_root_for() {
+    local probe
+    probe=$(dirname "$1")
+    while [ "$probe" != "/" ] && [ -n "$probe" ]; do
+        case $(basename "$probe") in
+            *_Data)
+                dirname "$probe"
+                return
+                ;;
+        esac
+        probe=$(dirname "$probe")
+    done
+    dirname "$(dirname "$(dirname "$1")")"
+}
+
+discover_steam() {
+    local root vdf path library dll
+
+    if [ -n "$steam_root" ]; then
+        add_root "$steam_root"
+        [ ${#STEAM_ROOTS[@]} -gt 0 ] ||
+            die "--steam-root has no steamapps directory: $steam_root"
+    else
+        add_root "$HOME/.local/share/Steam"
+        add_root "$HOME/.steam/root"
+        add_root "$HOME/.steam/steam"
+        add_root "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam"
+        [ ${#STEAM_ROOTS[@]} -gt 0 ] ||
+            die "no Steam installation found; pass --steam-root DIR"
+    fi
+
+    for root in "${STEAM_ROOTS[@]}"; do
+        add_library "$root/steamapps"
+        vdf=$root/steamapps/libraryfolders.vdf
+        [ -f "$vdf" ] || continue
+        while IFS= read -r path; do
+            add_library "$path/steamapps"
+        done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$vdf")
+    done
+
+    if [ -z "$game_dir" ]; then
+        for library in "${LIBRARIES[@]}"; do
+            while IFS= read -r dll; do
+                PLUGIN_DIRS+=("$(dirname "$dll")")
+            done < <(find "$library/common" -maxdepth 6 \
+                          \( -name '.*' -prune \) -o \
+                          -type f -name 'EOSSDK-Win64-Shipping.dll' -print 2>/dev/null)
+        done
+        if [ ${#PLUGIN_DIRS[@]} -gt 0 ]; then
+            mapfile -t PLUGIN_DIRS < <(printf '%s\n' "${PLUGIN_DIRS[@]}" | sort -u)
+        fi
+    fi
+}
+
+resolve_game_dir() {
+    local dir root matches=() others=()
+
+    if [ -n "$game_dir" ]; then
+        [ -d "$game_dir" ] || die "plugin directory not found: $game_dir"
+        game_dir=$(readlink -f "$game_dir")
+    else
+        [ ${#PLUGIN_DIRS[@]} -gt 0 ] ||
+            die "no installed game carries EOSSDK-Win64-Shipping.dll; pass --game-dir DIR"
+        for dir in "${PLUGIN_DIRS[@]}"; do
+            root=$(game_root_for "$dir")
+            if [ "$(norm "$(basename "$root")")" = "robrun" ]; then
+                matches+=("$dir")
+            else
+                others+=("$dir")
+            fi
+        done
+        if [ ${#matches[@]} -eq 1 ]; then
+            game_dir=${matches[0]}
+        elif [ ${#matches[@]} -eq 0 ] && [ ${#others[@]} -eq 1 ]; then
+            game_dir=${others[0]}
+        else
+            warn "more than one game carries the SDK; pass --game-dir with one of:"
+            printf '      %s\n' "${matches[@]}" "${others[@]}" >&2
+            exit 1
+        fi
+    fi
+
+    game_root=$(game_root_for "$game_dir")
+    [ -d "$game_root" ] || die "game root not found above $game_dir"
+
+    appid=${STEAM_APPID:-}
+    local acf installdir installed
+    if [ -z "$appid" ]; then
+        for library in "${LIBRARIES[@]}"; do
+            for acf in "$library"/appmanifest_*.acf; do
+                [ -f "$acf" ] || continue
+                installdir=$(sed -n 's/^[[:space:]]*"installdir"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$acf" |
+                                 head -n 1)
+                [ -n "$installdir" ] || continue
+                installed=$(readlink -f "$library/common/$installdir" 2>/dev/null) || continue
+                case "$game_root/" in
+                    "$installed"/*)
+                        appid=${acf##*/appmanifest_}
+                        appid=${appid%.acf}
+                        break 2
+                        ;;
+                esac
+            done
+        done
+    fi
+
+    compat=
+    if [ -n "$appid" ]; then
+        for library in "${LIBRARIES[@]}"; do
+            if [ -d "$library/compatdata/$appid" ]; then
+                compat=$library/compatdata/$appid
+                break
+            fi
+        done
+    fi
+
+    proton=
+    if [ -n "$compat" ] && [ -f "$compat/config_info" ]; then
+        proton=$(sed -n 's#.*/steamapps/common/\([^/]*\)/files/.*#\1#p' "$compat/config_info" |
+                     head -n 1)
+    fi
+
+    game_exe=
+    local wanted candidate base
+    wanted=$(norm "$(basename "$game_root")")
+    for candidate in "$game_root"/*.exe; do
+        [ -f "$candidate" ] || continue
+        base=$(basename "$candidate")
+        if [ "$(norm "${base%.exe}")" = "$wanted" ]; then
+            game_exe=$base
+            break
+        fi
+    done
+    if [ -z "$game_exe" ]; then
+        for candidate in "$game_root"/*.exe; do
+            [ -f "$candidate" ] || continue
+            case $(basename "$candidate") in
+                *CrashHandler* | *crashhandler*) continue ;;
+            esac
+            game_exe=$(basename "$candidate")
+            break
+        done
+    fi
+}
+
+# Match argv[0] only: a shell or editor whose arguments mention the name is not
+# the game, and a stale wine process from another prefix is not this install.
+game_pid() {
+    local dir pid argv0
+    local -a argv
+    [ -n "$game_exe" ] || return 1
+    for dir in /proc/[0-9]*; do
+        pid=${dir#/proc/}
+        mapfile -d '' -t argv 2>/dev/null <"$dir/cmdline" || continue
+        [ ${#argv[@]} -gt 0 ] || continue
+        argv0=${argv[0]}
+        if [ "${argv0##*[\\/]}" = "$game_exe" ]; then
+            printf '%s\n' "$pid"
+            return 0
+        fi
+    done
+    return 1
+}
+
+report_discovery() {
+    printf '  game dir     %s\n' "$game_dir"
+    printf '  game root    %s\n' "$game_root"
+    if [ -n "$appid" ]; then
+        printf '  appid        %s\n' "$appid"
+    else
+        printf '  appid        (not found)\n'
+    fi
+    printf '  proton       %s\n' "${proton:-unknown}"
+    printf '  compatdata   %s\n' "${compat:-not created yet}"
+    printf '  game exe     %s\n' "${game_exe:-unknown}"
+}
+
+# -- install / uninstall ----------------------------------------------------
+
+# Recognise a shim from strings only: the real SDK does not mention the log
+# file, the anti-cheat switch or the badge class.
+is_shim() {
+    [ -f "$1" ] && grep -aqE 'RobRunAcBadge|eos-shim\.log|EOSSHIM_AC' "$1"
+}
+
+confirm() {
+    local reply
+    if [ "$assume_yes" -eq 1 ] || [ ! -t 0 ]; then
+        return 0
+    fi
+    printf '[?] %s [Y/n] ' "$1"
+    read -r reply
+    case ${reply:-y} in
+        y | Y | yes | YES) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+install_shim() {
+    local target=$game_dir/EOSSDK-Win64-Shipping.dll
+    local backup=$target.original
+    local policy=$game_dir/eosshim-ac.txt
+    local pid
+
+    pid=$(game_pid) || pid=
+    [ -z "$pid" ] || die "${game_exe:-game} is running (pid $pid); close it first"
+
+    [ -f shim/bin/EOSSDK-Win64-Shipping.dll ] ||
+        die "build artifact missing; run ./install without --no-build"
+
+    if [ -f "$target" ] && is_shim "$target"; then
+        say "replacing the installed shim"
+    elif [ -f "$target" ]; then
+        if [ -f "$backup" ]; then
+            say "original already backed up as $(basename "$backup")"
+        else
+            cp -a "$target" "$backup"
+            say "backed up the original as $(basename "$backup")"
+        fi
+    else
+        warn "no EOSSDK-Win64-Shipping.dll in $game_dir; installing anyway"
+    fi
+
+    cp -f shim/bin/EOSSDK-Win64-Shipping.dll "$target"
+    cmp -s shim/bin/EOSSDK-Win64-Shipping.dll "$target" ||
+        die "installed copy differs: $target"
+    say "installed $(sha256sum "$target" | cut -d' ' -f1 | cut -c1-16)..."
+
+    if [ -f "$policy" ]; then
+        say "kept policy $(tr -d '[:space:]' <"$policy")"
+    else
+        cp shim/bin/eosshim-ac.txt "$policy"
+        say "wrote policy $(tr -d '[:space:]' <"$policy")"
+    fi
+
+    grep -aq 'RobRunAcBadge' "$target" ||
+        die "the built DLL has no badge; refusing to claim it does"
+    say "badge is compiled in (top-right UNDETECTED/DETECTED)"
+}
+
+uninstall_shim() {
+    local target=$game_dir/EOSSDK-Win64-Shipping.dll
+    local backup=$target.original
+    local pid
+
+    pid=$(game_pid) || pid=
+    [ -z "$pid" ] || die "${game_exe:-game} is running (pid $pid); close it first"
+
+    if ! is_shim "$target"; then
+        warn "no shim installed at $target"
+        [ -f "$backup" ] && say "original backup kept at $backup"
+        return 0
+    fi
+
+    rm -f "$target"
+    if [ -f "$backup" ]; then
+        mv "$backup" "$target"
+        say "restored the original $(basename "$target")"
+    else
+        warn "no .original backup; use Steam > Verify integrity of game files"
+    fi
+    rm -f "$game_dir/eosshim-ac.txt"
+    say "removed eosshim-ac.txt; eos-shim.log was left in place"
+}
+
+# -- main -------------------------------------------------------------------
+
+if [ "$mode" = print ]; then
+    discover_steam
+    resolve_game_dir
+    say "discovered"
+    report_discovery
+    exit 0
+fi
+
+if [ "$mode" = uninstall ]; then
+    discover_steam
+    resolve_game_dir
+    uninstall_shim
+    exit 0
+fi
+
+if [ "$do_build" -eq 1 ]; then
+    build_shim
+else
+    say "reusing the existing build in shim/bin"
+fi
+
+if [ "$do_tests" -eq 1 ]; then
+    run_host_suite
+fi
+
+if [ "$mode" = build ]; then
+    say "build complete: $repo_root/shim/bin/EOSSDK-Win64-Shipping.dll"
+    exit 0
+fi
+
+discover_steam
+resolve_game_dir
+say "discovered"
+report_discovery
+
+confirm "Install the shim into $game_dir?" || {
+    say "cancelled"
+    exit 0
+}
+
+install_shim
+
+printf '\n[ok] installed into %s\n' "$game_dir"
+printf '     badge: top-right of the screen, green UNDETECTED / red DETECTED\n'
+printf '            (borderless or windowed; topmost windows cannot cover exclusive fullscreen)\n'
+printf '     log:   %s\n' "$game_dir/eos-shim.log"
+printf '     undo:  ./install --uninstall\n'

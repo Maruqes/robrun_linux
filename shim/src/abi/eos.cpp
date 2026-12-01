@@ -180,7 +180,7 @@ extern "C" const char* EOS_GetVersion(void) {
 
 extern "C" void* EOS_Platform_Create(const void*) {
     stub("EOS_Platform_Create");
-    // Publish an idle state and start the corner badge, so a loaded shim with
+    // Publish an idle state and start the top-right badge, so a loaded shim with
     // no session is distinguishable from a missing one.
     anticheat_publish::publish_idle();
     anticheat_badge::start();
