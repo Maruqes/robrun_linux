@@ -1,4 +1,4 @@
-// EOS 1.19.2 result codes and the id-to-string copy contract the shim's
+// EOS 1.20.0 result codes and the id-to-string copy contract the shim's
 // hand-written exports share.
 //
 // Platform-free on purpose: the host suite links this file, so it must not
@@ -10,10 +10,12 @@
 
 namespace eos_result {
 
-// EOS_EResult values, eos_result.h of SDK 1.19.2.
+// EOS_EResult values, eos_result.h of SDK 1.20.0.3.
 inline constexpr std::int32_t kSuccess = 0;
 inline constexpr std::int32_t kInvalidParameters = 10;
+inline constexpr std::int32_t kNotImplemented = 16;
 inline constexpr std::int32_t kOperationWillRetry = 19;
+inline constexpr std::int32_t kNoChange = 20;
 inline constexpr std::int32_t kLimitExceeded = 22;
 
 // EOS_ELoginStatus_LoggedIn.

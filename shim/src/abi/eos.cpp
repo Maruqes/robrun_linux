@@ -128,6 +128,12 @@ struct AuthJob {
     HMODULE module = nullptr;
 };
 
+struct CancelJob {
+    void* clientData = nullptr;
+    CancelLoginCallback callback = nullptr;
+    HMODULE module = nullptr;
+};
+
 DWORD WINAPI login_thread(LPVOID param) {
     g_worker_context = true;
     LoginJob* job = static_cast<LoginJob*>(param);
@@ -169,11 +175,33 @@ DWORD WINAPI auth_thread(LPVOID param) {
     return 0;
 }
 
+DWORD WINAPI cancel_thread(LPVOID param) {
+    g_worker_context = true;
+    CancelJob* job = static_cast<CancelJob*>(param);
+    HMODULE module = job->module;
+    Sleep(10);
+
+    CancelLoginCallbackInfo info{};
+    // The synthetic login finishes in 10 ms, so by the time the game can ask
+    // to cancel it there is nothing left to cancel. EOS_NoChange is the
+    // documented answer for a valid request that cancelled no login.
+    info.ResultCode = eos_result::kNoChange;
+    info.ClientData = job->clientData;
+    shim_log("proxy: auth: cancel callback result=%d client_data=%p", info.ResultCode,
+             job->clientData);
+    job->callback(&info);
+
+    delete job;
+    g_worker_context = false;
+    finish_worker(module);
+    return 0;
+}
+
 }  // namespace e1
 
 extern "C" const char* EOS_GetVersion(void) {
     stub("EOS_GetVersion");
-    return "1.19.2.1-58105819";
+    return "1.20.0.3-60063259@Public";
 }
 
 // -- platform ---------------------------------------------------------------
@@ -294,6 +322,36 @@ extern "C" std::int32_t EOS_Auth_Login(void*, const e1::AuthLoginOptions*,
 extern "C" std::int32_t EOS_Auth_GetLoginStatus(void*, void*) {
     stub("EOS_Auth_GetLoginStatus");
     return eos_result::kLoginStatusLoggedIn;
+}
+
+// EOS_Auth_CancelLogin cancels an in-progress login. The synthetic login
+// finishes in 10 ms, so NoChange is the honest answer; the callback still runs
+// on a worker thread, as the asynchronous contract requires.
+extern "C" void EOS_Auth_CancelLogin(void* handle,
+                                     const e1::CancelLoginOptions* options,
+                                     void* clientData,
+                                     e1::CancelLoginCallback callback) {
+    stub("EOS_Auth_CancelLogin");
+    const std::int32_t api = options ? options->ApiVersion : 0;
+    if (!callback) {
+        shim_log("proxy: auth: cancel ignored: no callback api=%d handle=%p", api, handle);
+        return;
+    }
+    auto* job = new e1::CancelJob{clientData, callback, nullptr};
+    if (!start_worker<e1::CancelJob, e1::cancel_thread>(job)) {
+        shim_log("proxy: auth: cancel worker unavailable api=%d error=%lu", api,
+                 GetLastError());
+        delete job;
+        return;
+    }
+    shim_log("proxy: auth: cancel requested api=%d handle=%p", api, handle);
+}
+
+// EOS_Presence_HasExplicitPresence answers EOS_Bool, not a result code. The
+// shim keeps no presence cache, so the answer is always EOS_FALSE.
+extern "C" std::int32_t EOS_Presence_HasExplicitPresence(void*, const void*) {
+    stub("EOS_Presence_HasExplicitPresence");
+    return 0;
 }
 
 extern "C" std::int32_t EOS_Auth_CopyUserAuthToken(

@@ -136,7 +136,7 @@ That's what a *real* client looks like to the server.
 2. Capture `eos-shim.log` + the `proxy: anticheat:` summary + server host from
    `Player.log`.
 3. Say which claim this confirms/contradicts, with the date.
-4. Keep 681 exports; keep tests + build green.
+4. Keep 685 exports; keep tests + build green.
 
 Label every claim: **reported** / **source-read** / **live-verified**.
 
@@ -146,7 +146,7 @@ Label every claim: **reported** / **source-read** / **live-verified**.
    clears it) — needs a flagged+clean log pair on one server to confirm.
 2. Does `null` ever avoid enrolment? Seen both ways.
 3. `PollStatus` violation type `2` — which enum in 1.19.2? **[open]**
-4. Newer SDK names — a game patch may move the 681-name surface; re-check.
+4. Newer SDK names — a game patch may move the 685-name surface; re-check.
 5. Do live servers honour the client's `Cheat*` messages? **[open]**
 
 *Evidence, not authorization. See the disclaimer in `README.md`.*

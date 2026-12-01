@@ -1,4 +1,4 @@
-// EOS 1.19.2 result codes and the id-to-string copy contract of the shim.
+// EOS 1.20.0 result codes and the id-to-string copy contract of the shim.
 #include "abi/eos_result.hpp"
 
 #include <cstdio>
@@ -20,7 +20,9 @@ const char kId[] = "00000000A1B2C3D4A1B2C3D400000001";
 
 int main() {
     check(eos_result::kInvalidParameters == 10, "EOS_InvalidParameters is 10, not 1");
+    check(eos_result::kNotImplemented == 16, "EOS_NotImplemented is 16");
     check(eos_result::kOperationWillRetry == 19, "EOS_OperationWillRetry is 19, not 8");
+    check(eos_result::kNoChange == 20, "EOS_NoChange is 20");
     check(eos_result::kLimitExceeded == 22, "EOS_LimitExceeded is 22");
     check(eos_result::kLoginStatusLoggedIn == 2, "EOS_ELoginStatus_LoggedIn is 2");
 

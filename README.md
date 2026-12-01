@@ -25,7 +25,7 @@ checks the badge is compiled in. Launch from Steam.
 
 | | |
 |---|---|
-| Exports | 681 = 648 generated stubs + 33 real bodies |
+| Exports | 685 = 647 generated stubs + 38 real bodies |
 | Tests | 7/7 green |
 | Build | clean, `-Werror` |
 | Live run | 2026-12-01, Proton 10.0: attaches, logs in, reaches battle, clean exit |
@@ -34,7 +34,7 @@ checks the badge is compiled in. Launch from Steam.
 
 - `shim/src/core/` — log, stub, fault line, worker lifecycle.
 - `shim/src/abi/` — EOS surface, ABI, result codes, anti-cheat, badge.
-- `shim/src/exports.*` — generated (681 names). **Never edit by hand.**
+- `shim/src/exports.*` — generated (685 names). **Never edit by hand.**
 - `shim/tools/gen_stubs.py` — regenerates from `shim/data/eos-proxy.def`.
 
 ## Anti-cheat modes

@@ -18,8 +18,8 @@ inline constexpr char kUserId[] = "00000000A1B2C3D4A1B2C3D400000001";
 inline constexpr char kEpicId[] = "00000000DEADBEEF0000000000000001";
 inline constexpr char kTokenExpiresAt[] = "2100-01-01T00:00:00.000Z";
 
-// EOS SDK 1.19.2 layouts. These definitions are platform-free so the host suite
-// can pin their sizes and field offsets before a Windows build uses them.
+// EOS SDK 1.20.0.3 layouts. These definitions are platform-free so the host
+// suite can pin their sizes and field offsets before a Windows build uses them.
 struct Credentials {
     std::int32_t ApiVersion;
     const char* Token;
@@ -76,6 +76,19 @@ struct AuthLoginCallbackInfo {
 };
 
 using AuthCallback = void (*)(const AuthLoginCallbackInfo*);
+
+// EOS_Auth_CancelLogin is asynchronous: options carry only the API version,
+// and the completion info is the result plus the caller's client data.
+struct CancelLoginOptions {
+    std::int32_t ApiVersion;
+};
+
+struct CancelLoginCallbackInfo {
+    std::int32_t ResultCode;
+    void* ClientData;
+};
+
+using CancelLoginCallback = void (*)(const CancelLoginCallbackInfo*);
 
 struct CopyUserAuthTokenOptions {
     std::int32_t ApiVersion;

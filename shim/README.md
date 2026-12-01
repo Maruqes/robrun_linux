@@ -42,7 +42,7 @@ Export surface, on Windows:
 
 ```bat
 bin\loadtest.exe bin\EOSSDK-Win64-Shipping.dll src\exports.def
-:: expect: checked=681 missing=0
+:: expect: checked=685 missing=0
 ```
 
 ## Regenerate stubs
@@ -53,8 +53,8 @@ Only when `data/eos-proxy.def` changes:
 python3 tools/gen_stubs.py
 ```
 
-The generator reads `data/eos-proxy.def` (681 names from the genuine SDK) and
-writes a local `src/exports.def`.
+The generator reads `data/eos-proxy.def` (685 names from the genuine SDK
+1.20.0.3) and writes a local `src/exports.def`.
 
 ## Log and switches
 

@@ -310,6 +310,61 @@ extern "C" std::int32_t EOS_AntiCheatClient_EndSession(void*) {
     return eos_result::kSuccess;
 }
 
+extern "C" std::int32_t EOS_AntiCheatClient_GetSystemConfig(
+    void*, const eos_ac::GetSystemConfigOptions* options, std::int32_t* out) {
+    stub("EOS_AntiCheatClient_GetSystemConfig");
+    policy();
+
+    const std::int32_t api = options ? options->ApiVersion : 0;
+    if (!options || !out) {
+        shim_log("proxy: anticheat: system-config refused api=%d options=%p out=%p result=%d",
+                 api, static_cast<const void*>(options), static_cast<void*>(out),
+                 eos_result::kInvalidParameters);
+        return eos_result::kInvalidParameters;
+    }
+
+    // No EAC client module is loaded, so there is no system configuration to
+    // report. The genuine SDK answers NotImplemented in exactly this state
+    // (the failsafe null client), and the game treats that as "not available".
+    shim_log("proxy: anticheat: system-config api=%d result=0x%x (no client module)",
+             api, eos_result::kNotImplemented);
+    return eos_result::kNotImplemented;
+}
+
+// Persistent settings are stored by the EAC client module. With no module
+// loaded the genuine SDK answers NotImplemented; nothing is cached here.
+extern "C" std::int32_t EOS_AntiCheatClient_GetPersistentSetting(
+    void*, const void* raw_options, void* out) {
+    stub("EOS_AntiCheatClient_GetPersistentSetting");
+    policy();
+    const std::int32_t api =
+        raw_options ? *static_cast<const std::int32_t*>(raw_options) : 0;
+    if (!raw_options || !out) {
+        shim_log("proxy: anticheat: persistent-get refused api=%d options=%p out=%p "
+                 "result=%d", api, raw_options, out, eos_result::kInvalidParameters);
+        return eos_result::kInvalidParameters;
+    }
+    shim_log("proxy: anticheat: persistent-get api=%d result=0x%x (no client module)",
+             api, eos_result::kNotImplemented);
+    return eos_result::kNotImplemented;
+}
+
+extern "C" std::int32_t EOS_AntiCheatClient_SetPersistentSetting(
+    void*, const void* raw_options) {
+    stub("EOS_AntiCheatClient_SetPersistentSetting");
+    policy();
+    const std::int32_t api =
+        raw_options ? *static_cast<const std::int32_t*>(raw_options) : 0;
+    if (!raw_options) {
+        shim_log("proxy: anticheat: persistent-set refused api=0 options=null result=%d",
+                 eos_result::kInvalidParameters);
+        return eos_result::kInvalidParameters;
+    }
+    shim_log("proxy: anticheat: persistent-set api=%d result=0x%x (no client module)",
+             api, eos_result::kNotImplemented);
+    return eos_result::kNotImplemented;
+}
+
 extern "C" std::uint64_t EOS_AntiCheatClient_AddNotifyMessageToServer(
     void*, const void*, void* client_data, MessageToServerCallback callback) {
     stub("EOS_AntiCheatClient_AddNotifyMessageToServer");

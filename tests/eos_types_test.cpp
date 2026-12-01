@@ -30,6 +30,10 @@ int main() {
           "selected account id offset");
 
     check(sizeof(CopyUserAuthTokenOptions) == 4, "copy-token options is 4 bytes");
+    check(sizeof(CancelLoginOptions) == 4, "cancel-login options is 4 bytes");
+    check(sizeof(CancelLoginCallbackInfo) == 16, "cancel-login callback info is 16 bytes");
+    check(offsetof(CancelLoginCallbackInfo, ClientData) == 8,
+          "cancel-login client data offset");
     check(sizeof(AuthToken) == 88, "EOS_Auth_Token is 88 bytes");
     check(offsetof(AuthToken, ApiVersion) == 0, "token api version offset");
     check(offsetof(AuthToken, App) == 8, "token app offset");
@@ -41,7 +45,7 @@ int main() {
           "token refresh expiry offset");
     check(offsetof(AuthToken, RefreshExpiresAt) == 80,
           "token refresh expiry string offset");
-    check(kAuthTokenApiLatest == 2, "EOS 1.19.2 token API version is 2");
+    check(kAuthTokenApiLatest == 2, "EOS 1.20.0.3 token API version is 2");
     check(!valid_id_handle(nullptr), "a null EOS id handle is invalid");
     int id = 0;
     check(valid_id_handle(&id), "a non-null EOS id handle is valid");

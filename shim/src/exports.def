@@ -35,7 +35,9 @@ EXPORTS
     EOS_AntiCheatClient_BeginSession
     EOS_AntiCheatClient_EndSession
     EOS_AntiCheatClient_GetModuleBuildId
+    EOS_AntiCheatClient_GetPersistentSetting
     EOS_AntiCheatClient_GetProtectMessageOutputLength
+    EOS_AntiCheatClient_GetSystemConfig
     EOS_AntiCheatClient_GetSystemRequirementStatus
     EOS_AntiCheatClient_PollStatus
     EOS_AntiCheatClient_ProtectMessage
@@ -47,8 +49,8 @@ EXPORTS
     EOS_AntiCheatClient_RemoveNotifyMessageToServer
     EOS_AntiCheatClient_RemoveNotifyPeerActionRequired
     EOS_AntiCheatClient_RemoveNotifyPeerAuthStatusChanged
-    EOS_AntiCheatClient_Reserved01
     EOS_AntiCheatClient_Reserved02
+    EOS_AntiCheatClient_SetPersistentSetting
     EOS_AntiCheatClient_UnprotectMessage
     EOS_AntiCheatClient_UnregisterPeer
     EOS_AntiCheatServer_AddNotifyClientActionRequired
@@ -102,6 +104,7 @@ EXPORTS
     EOS_Audio_StopOutputStream
     EOS_Audio_UnregisterUser
     EOS_Auth_AddNotifyLoginStatusChanged
+    EOS_Auth_CancelLogin
     EOS_Auth_CopyIdToken
     EOS_Auth_CopyUserAuthToken
     EOS_Auth_DeletePersistentAuth
@@ -476,6 +479,7 @@ EXPORTS
     EOS_Presence_CopyPresence
     EOS_Presence_CreatePresenceModification
     EOS_Presence_GetJoinInfo
+    EOS_Presence_HasExplicitPresence
     EOS_Presence_HasPresence
     EOS_Presence_Info_Release
     EOS_Presence_QueryPresence

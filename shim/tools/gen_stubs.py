@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the shim's export stubs from the canonical .def.
 
-Input : ../data/eos-proxy.def  (681 names, from the genuine SDK)
+Input : ../data/eos-proxy.def  (685 names, from the genuine SDK 1.20.0.3)
 Output: src/exports.inc   one `EOS_STUB(name)` line per export
         src/exports.def   the same names as a local .def, so the build works
                           when projects/shim is copied somewhere else
@@ -62,6 +62,12 @@ SPECIAL = {
     "EOS_AntiCheatClient_AddNotifyMessageToServer",
     "EOS_AntiCheatClient_RemoveNotifyMessageToServer",
     "EOS_AntiCheatClient_ReceiveMessageFromServer",
+    # stage F - EOS SDK 1.20.0.3 (ROB RUN 2026-12-01 update)
+    "EOS_AntiCheatClient_GetSystemConfig",
+    "EOS_AntiCheatClient_GetPersistentSetting",
+    "EOS_AntiCheatClient_SetPersistentSetting",
+    "EOS_Auth_CancelLogin",
+    "EOS_Presence_HasExplicitPresence",
 }
 
 
