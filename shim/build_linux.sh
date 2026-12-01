@@ -30,17 +30,22 @@ mkdir -p bin
 
 echo "[*] building shim"
 "$CXX" -shared -O2 -Wall -Wextra -Wshadow \
-    -Isrc -I../shared/include -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 \
+    -Isrc -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 \
     -o bin/EOSSDK-Win64-Shipping.dll \
-    src/core/boot.cpp src/core/diag.cpp src/abi/eos.cpp \
-    src/abi/anticheat.cpp src/abi/anticheat_policy.cpp src/abi/eos_result.cpp \
-    src/core/tick_rate.cpp src/core/fault_site.cpp src/exports.def \
+    src/core/boot.cpp src/abi/eos.cpp \
+    src/abi/anticheat.cpp src/abi/anticheat_policy.cpp src/abi/anticheat_publish.cpp \
+    src/abi/anticheat_badge.cpp src/abi/eos_result.cpp \
+    src/exports.def \
     -static -static-libgcc -static-libstdc++ -s \
+    -lgdi32 -luser32 \
     -Wl,--no-insert-timestamp
+
+cp data/eosshim-ac.txt bin/eosshim-ac.txt
 
 echo "[*] building loadtest"
 "$CC" -O2 src/loadtest.c -o bin/loadtest.exe
 
 echo
 echo "[ok] bin/EOSSDK-Win64-Shipping.dll  ($(stat -c %s bin/EOSSDK-Win64-Shipping.dll) bytes)"
+echo "[ok] bin/eosshim-ac.txt"
 echo "[ok] bin/loadtest.exe"

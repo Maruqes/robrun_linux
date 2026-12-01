@@ -2,8 +2,6 @@
 // routed to.
 
 #include "core/boot.hpp"
-#include "core/diag.hpp"
-#include "core/fault_site.hpp"
 
 #include <cstdint>
 #include <cstdarg>
@@ -63,18 +61,12 @@ BOOL CALLBACK open_log(PINIT_ONCE, PVOID, PVOID*) {
                  GetCurrentProcessId(), st.wYear, st.wMonth, st.wDay,
                  st.wHour, st.wMinute, st.wSecond);
     std::fflush(g_state.file);
-    shim_diag_note_locked("shim attached pid=%lu", GetCurrentProcessId());
     return TRUE;
 }
 
 INIT_ONCE g_open_once = INIT_ONCE_STATIC_INIT;
 
 }  // namespace
-
-// Nothing wires this in this build: the pump stays null and EOS_Platform_Tick
-// only measures its own cost. The declaration is kept so every other
-// translation unit stays identical to the build that does wire one.
-void (*g_pump)() = nullptr;
 
 int stub(const char* name) {
     InitOnceExecuteOnce(&g_open_once, open_log, nullptr, nullptr);
@@ -123,13 +115,12 @@ void shim_log(const char* fmt, ...) {
 // ---------------------------------------------------------------------------
 namespace {
 
-LONG WINAPI on_fault(EXCEPTION_POINTERS* info) {
-    InitOnceExecuteOnce(&g_open_once, open_log, nullptr, nullptr);
-    std::lock_guard<std::mutex> guard(g_state.lock);
-    if (!g_state.file) {
-        return EXCEPTION_EXECUTE_HANDLER;
-    }
+LPTOP_LEVEL_EXCEPTION_FILTER g_previous_fault_filter = nullptr;
 
+LONG WINAPI on_fault(EXCEPTION_POINTERS* info) {
+    // A fault may happen while this thread holds g_state.lock inside stub() or
+    // shim_log(). Taking that lock here would deadlock the crash handler, so
+    // the ungated fault line uses a separate append handle and no CRT stream.
     const EXCEPTION_RECORD* rec = info->ExceptionRecord;
     void* address = rec->ExceptionAddress;
 
@@ -161,16 +152,27 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS* info) {
         }
     }
 
-    std::fprintf(g_state.file,
-                 "!!! fault code=0x%08lx address=%p (%s + %#llx) thread=%lu\n",
-                 static_cast<unsigned long>(rec->ExceptionCode), address, where, rva,
-                 GetCurrentThreadId());
-    std::fflush(g_state.file);
-    shim_diag_fault();
-    const char* leaf = fault_leaf(module_name, where);
-    shim_diag_note_locked("!!! fault code=0x%08lx in %s + %#llx thread=%lu",
-                          static_cast<unsigned long>(rec->ExceptionCode), leaf, rva,
-                          GetCurrentThreadId());
+    char line[2048] = {};
+    std::snprintf(line, sizeof line,
+                  "!!! fault code=0x%08lx address=%p (%s + %#llx) thread=%lu\n",
+                  static_cast<unsigned long>(rec->ExceptionCode), address, where, rva,
+                  GetCurrentThreadId());
+
+    char path[MAX_PATH] = {};
+    if (self && GetModuleFileNameA(self, path, MAX_PATH)) {
+        if (char* slash = std::strrchr(path, '\\')) slash[1] = '\0';
+        else path[0] = '\0';
+    }
+    std::strncat(path, "eos-shim.log", sizeof path - std::strlen(path) - 1);
+    HANDLE file = CreateFileA(path, FILE_APPEND_DATA,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        DWORD written = 0;
+        WriteFile(file, line, static_cast<DWORD>(std::strlen(line)), &written, nullptr);
+        CloseHandle(file);
+    }
+
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -179,6 +181,10 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS* info) {
 // Registered from DllMain through a one-shot initialiser so it is installed
 // before the game makes its first call.
 static const bool g_fault_hook = [] {
-    SetUnhandledExceptionFilter(on_fault);
+    g_previous_fault_filter = SetUnhandledExceptionFilter(on_fault);
     return true;
 }();
+
+void shim_restore_fault_filter() {
+    SetUnhandledExceptionFilter(g_previous_fault_filter);
+}

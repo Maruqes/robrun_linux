@@ -59,6 +59,19 @@ writes a local `src/exports.def`.
 ## Log and switches
 
 The DLL appends to `eos-shim.log` next to itself. `EOSSHIM_LOG=0` disables it.
-`EOSSHIM_AC` selects the anti-cheat client policy: `null` (default, the session
-is refused), `off`, `echo`, or `probe:<hex>` for capture runs. Both are read
-from the environment at first use.
+`EOSSHIM_AC` selects the anti-cheat client policy: `null`, `off`, `noiface`,
+`echo`, or `probe:<hex>`. `EOSSHIM_AC` can also come from an `eosshim-ac.txt`
+file next to the DLL, which is the only way to set it on a Steam/Proton launch;
+the build copies `data/eosshim-ac.txt` (`off`) to `bin/`, and a missing file
+leaves the code default, `null`.
+
+## Anti-cheat badge
+
+The shim draws a small always-on-top badge in the top-right corner of the work
+area on its own thread: green `UNDETECTED` while the server does not challenge
+the session, red `DETECTED` at the first challenge, amber `WAITING` for the
+first 15 s, amber `UNPROTECTED` when the policy refuses `BeginSession`, grey
+`NO SESSION` before a session. A challenge is a request for the EAC attestation;
+this shim cannot produce one, so red is the host's kick countdown, not a warning
+that can be cleared. A topmost window cannot cover exclusive fullscreen, so the
+game must run borderless or windowed.

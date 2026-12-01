@@ -24,11 +24,12 @@ DLL_DIR = os.path.dirname(HERE)
 
 IDENT = re.compile(r"^EOS_[A-Za-z0-9_]+$")
 
-# Implemented by hand in src/shim.cpp; must not also be generated.
+# Implemented by hand in src/abi/eos.cpp and src/abi/anticheat.cpp; must not
+# also be generated.
 SPECIAL = {
     # stage D
     "EOS_GetVersion",  # returns a version string; NULL here crashes the game
-    # stage E1 - the calls the real game trail demands (SilverBullet: knowledge/projects/RobRun/evidence/observed-calls)
+    # stage E1 - the calls the real game trail demands
     "EOS_Platform_Create",
     "EOS_Platform_Tick",
     "EOS_Platform_Release",

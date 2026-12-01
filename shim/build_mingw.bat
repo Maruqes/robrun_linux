@@ -25,11 +25,12 @@ if not exist bin mkdir bin
 
 echo [*] building shim
 g++ -shared -O2 -Wall -Wextra -Wshadow ^
-    -Isrc -I..\shared\include -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 ^
+    -Isrc -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 ^
     -o bin\EOSSDK-Win64-Shipping.dll ^
-    src\core\boot.cpp src\core\diag.cpp src\abi\eos.cpp ^
-    src\abi\anticheat.cpp src\abi\anticheat_policy.cpp src\abi\eos_result.cpp src\core\tick_rate.cpp src\core\fault_site.cpp src\exports.def ^
+    src\core\boot.cpp src\abi\eos.cpp ^
+    src\abi\anticheat.cpp src\abi\anticheat_policy.cpp src\abi\anticheat_publish.cpp src\abi\anticheat_badge.cpp src\abi\eos_result.cpp src\exports.def ^
     -static -static-libgcc -static-libstdc++ ^
+    -lgdi32 -luser32 ^
     -Wl,--no-insert-timestamp
 if errorlevel 1 (
     echo [!] shim build failed
@@ -43,8 +44,15 @@ if errorlevel 1 (
     exit /b 1
 )
 
+copy /y data\eosshim-ac.txt bin\ >nul
+if errorlevel 1 (
+    echo [!] copy of the anti-cheat policy failed
+    exit /b 1
+)
+
 echo.
 echo [ok] bin\EOSSDK-Win64-Shipping.dll
+echo [ok] bin\eosshim-ac.txt
 echo [ok] bin\loadtest.exe
 echo      next: bin\loadtest.exe bin\EOSSDK-Win64-Shipping.dll src\exports.def
 endlocal

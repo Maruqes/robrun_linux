@@ -7,12 +7,13 @@ and answers the game's Epic Online Services calls locally.
 ## What this tree is
 
 - `shim/` — the proxy DLL. One translation unit per concern: `core/boot.cpp`
-  (log, stub), `core/diag.cpp` (shared diagnostic slot), `core/tick_rate.cpp`
-  (tick cadence), `core/fault_site.cpp` (fault module naming), `abi/eos.cpp`
-  (EOS surface), `abi/eos_result.cpp` (EOS 1.19.2 result codes and the
+  (log, stub, unhandled-fault line), `core/worker_state.hpp` (worker lifecycle
+  for shutdown), `abi/eos.cpp` (EOS surface and async workers), `abi/eos_types.hpp`
+  (EOS 1.19.2 ABI layouts), `abi/eos_result.cpp` (result codes and the
   id-to-string copy contract), `abi/anticheat.cpp` + `abi/anticheat_policy.cpp`
-  (anti-cheat client surface and the mode policy).
-- `shared/include/` — headers the shim includes.
+  + `abi/anticheat_notifications.hpp` (anti-cheat client surface, mode policy
+  and callback registry), `abi/anticheat_publish.cpp` + `abi/bg_anticheat.h`
+  (session state and verdict), `abi/anticheat_badge.cpp` (the corner badge).
 - `tests/` — host suite for the platform-free units: `tests/run.sh`.
 
 Build with `./build.sh` (MinGW cross) or `shim/build.bat` (MSVC). Run

@@ -1,29 +1,31 @@
 // EOS SDK proxy shim.
 //
 // Stage D: every export logs its name and returns EOS_Success.
-// Stage E1: the calls the observed game trail demands are implemented for real
-//           (knowledge/projects/RobRun/evidence/observed-calls): platform handle, interface
-//           handles, connect login with an async callback, id token, and the
-//           anti-cheat session calls.
+// Stage E1: the calls the observed game trail demands are implemented for real:
+//           platform handle, interface handles, connect login with an async
+//           callback, id token, and the anti-cheat session calls.
 //
 // Everything is still local: no network, no real identity, no anti-cheat.
 //
 // Build: build.bat (MSVC) or build_linux.sh (MinGW cross).
 
-#define _CRT_SECURE_NO_WARNINGS  // fopen/strrchr are fine here; no _s variants on MinGW
+#define _CRT_SECURE_NO_WARNINGS
 
 #include "abi/anticheat.hpp"
+#include "abi/anticheat_badge.hpp"
+#include "abi/anticheat_publish.hpp"
 #include "abi/eos_result.hpp"
+#include "abi/eos_types.hpp"
 #include "core/boot.hpp"
-#include "core/diag.hpp"
+#include "core/worker_state.hpp"
 
 #include <windows.h>
 
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
-
-#include "perf.hpp"
-
+#include <memory>
+#include <mutex>
 
 #define EOS_STUB(name)                       \
     extern "C" std::int32_t name(void) {     \
@@ -32,20 +34,67 @@
 
 #include "exports.inc"
 
-// ---------------------------------------------------------------------------
-// stage E1: handles and identity
-// ---------------------------------------------------------------------------
+namespace {
+
+HMODULE g_module = nullptr;
+
+std::mutex g_workers_lock;
+std::condition_variable g_workers_done;
+shim_workers::State g_workers;
+thread_local bool g_worker_context = false;
+
+void finish_worker(HMODULE module) {
+    {
+        std::lock_guard<std::mutex> guard(g_workers_lock);
+        g_workers.end();
+        g_workers_done.notify_all();
+    }
+    // Drop the module reference acquired when this worker started. The last
+    // worker unloads from its own thread, never while worker code is executing.
+    FreeLibraryAndExitThread(module, 0);
+}
+
+template <typename Job, DWORD WINAPI (*Entry)(LPVOID)>
+bool start_worker(Job* job) {
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCSTR>(&g_module), &module)) {
+        return false;
+    }
+    job->module = module;
+
+    std::lock_guard<std::mutex> guard(g_workers_lock);
+    if (!g_workers.try_begin()) {
+        FreeLibrary(module);
+        return false;
+    }
+    HANDLE thread = CreateThread(nullptr, 0, Entry, job, 0, nullptr);
+    if (!thread) {
+        g_workers.end();
+        FreeLibrary(module);
+        return false;
+    }
+    CloseHandle(thread);
+    return true;
+}
+
+void shutdown_workers() {
+    {
+        std::lock_guard<std::mutex> guard(g_workers_lock);
+        g_workers.begin_shutdown();
+    }
+
+    // A callback may call EOS_Shutdown from its own worker. It cannot wait for
+    // itself; the module reference keeps the code alive until that worker exits.
+    if (g_worker_context) return;
+
+    std::unique_lock<std::mutex> lock(g_workers_lock);
+    g_workers_done.wait(lock, [] { return g_workers.idle(); });
+}
+
+}  // namespace
 
 namespace e1 {
-
-// EOS handles are opaque: the game stores whatever pointer we return and passes
-// it back. Any stable non-NULL address is a valid handle.
-struct Platform {};
-struct Connect {};
-struct Auth {};
-struct AntiCheatClient {};
-struct RTC {};
-struct RtcAudio {};
 
 Platform g_platform;
 Connect g_connect;
@@ -54,145 +103,69 @@ AntiCheatClient g_anticheat;
 RTC g_rtc;
 RtcAudio g_rtc_audio;
 
-// Product user id must be 32 hex characters; EOS formats them uppercase.
-const char kUserId[] = "00000000A1B2C3D4A1B2C3D400000001";
-
-// Stand-in for the JSON web token EOS would issue. Must be a syntactically
-// valid three-segment JWS: the game decodes it and reads the claims.
+// Stand-in for the JSON web token EOS would issue. It is syntactically a
+// three-segment JWS; the game decodes it and reads the claims.
 const char kIdToken[] =
-    "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw"
+    "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6IjAwMDAwMDAwMDAwMDAwMDAwMDAw"
     "MDAwMDAwMDAwIn0.eyJzdWIiOiIwMDAwMDAwMGExYjJjM2Q0YTFiMmMzZDQwMDAwMDAwMSIsInBm"
-    "c2lkIjoiMDAwMDAwMDBhMWIyYzNkNGExYjJjM2Q0MDAwMDAwMDIiLCJpc3MiOiJodHRwczovL2Fw"
+    "Y2lkIjoiMDAwMDAwMDBhMWIyYzNkNGExYjJjM2Q0MDAwMDAwMDIiLCJpc3MiOiJodHRwczovL2Fw"
     "aS5lcGljZ2FtZXMuZGV2L2VwaWMvaWQvdjIiLCJhdWQiOiJ4eXphNzg5MW11MGw5ajV0Nmg3Yjhu"
     "OW0wcDFxMnIzcyIsImV4cCI6NDEwMjQ0NDgwMCwiaWF0IjoxNzYzNTAwMDAwLCJqdGkiOiIwMDAw"
-    "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIn0.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "MDAwMDAwMDAwMDAwIn0.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
-struct Credentials {
-    std::int32_t ApiVersion;
-    const char* Token;
-    std::int32_t Type;
-};
-
-struct LoginOptions {
-    std::int32_t ApiVersion;
-    const Credentials* Credentials;
-    const void* UserLoginInfo;
-};
-
-struct LoginCallbackInfo {
-    std::int32_t ResultCode;
-    void* ClientData;
-    void* LocalUserId;
-    void* ContinuanceToken;
-};
-
-using LoginCallback = void (*)(const LoginCallbackInfo*);
-
-struct CopyIdTokenOptions {
-    std::int32_t ApiVersion;
-    void* LocalUserId;
-};
-
-struct IdToken {
-    std::int32_t ApiVersion;
-    void* ProductUserId;
-    const char* JsonWebToken;
-};
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 struct LoginJob {
-    void* clientData;
-    LoginCallback callback;
+    void* clientData = nullptr;
+    LoginCallback callback = nullptr;
+    HMODULE module = nullptr;
+};
+
+struct AuthJob {
+    void* clientData = nullptr;
+    AuthCallback callback = nullptr;
+    HMODULE module = nullptr;
 };
 
 DWORD WINAPI login_thread(LPVOID param) {
+    g_worker_context = true;
     LoginJob* job = static_cast<LoginJob*>(param);
+    HMODULE module = job->module;
     Sleep(10);  // never call back inside the API function: games hold locks
 
     LoginCallbackInfo info{};
-    info.ResultCode = 0;  // EOS_Success
+    info.ResultCode = eos_result::kSuccess;
     info.ClientData = job->clientData;
     info.LocalUserId = const_cast<char*>(kUserId);
-    shim_log("proxy: connect: login callback result=%d user=%s", info.ResultCode, kUserId);
+    shim_log("proxy: connect: login callback result=%d user=%s", info.ResultCode,
+             kUserId);
     job->callback(&info);
 
     delete job;
+    g_worker_context = false;
+    finish_worker(module);
     return 0;
 }
 
-// -- auth types -------------------------------------------------------------
-
-const char kEpicId[] = "00000000DEADBEEF0000000000000001";
-
-struct AuthCredentials {
-    std::int32_t ApiVersion;
-    const char* Id;
-    const char* Token;
-    std::int32_t Type;
-};
-
-struct AuthLoginOptions {
-    std::int32_t ApiVersion;
-    const AuthCredentials* Credentials;
-    std::int32_t ScopeFlags;
-};
-
-// EOS_Auth_LoginCallbackInfo, EOS SDK 1.19.2. The game reads every field, so a
-// shorter struct hands it stack bytes for the trailing pointers.
-struct AuthLoginCallbackInfo {
-    std::int32_t ResultCode;
-    void* ClientData;
-    void* LocalUserId;
-    const void* PinGrantInfo;
-    void* ContinuanceToken;
-    const void* AccountFeatureRestrictedInfo;
-    void* SelectedAccountId;
-};
-
-using AuthCallback = void (*)(const AuthLoginCallbackInfo*);
-
-struct CopyUserAuthTokenOptions {
-    std::int32_t ApiVersion;
-    void* LocalUserId;
-};
-
-struct AuthToken {
-    std::int32_t ApiVersion;
-    const char* App;
-    const char* ClientId;
-    void* AccountId;
-    const char* AccessToken;
-    double ExpiresIn;
-    const char* ExpiresAt;  // ISO 8601 UTC string, not a number
-    std::int32_t AuthType;
-    const char* RefreshToken;
-    double RefreshExpiresIn;
-    const char* RefreshExpiresAt;
-};
-
-const char kTokenExpiresAt[] = "2100-01-01T00:00:00.000Z";
-
-struct AuthJob {
-    void* clientData;
-    AuthCallback callback;
-};
-
 DWORD WINAPI auth_thread(LPVOID param) {
+    g_worker_context = true;
     AuthJob* job = static_cast<AuthJob*>(param);
+    HMODULE module = job->module;
     Sleep(10);
 
     AuthLoginCallbackInfo info{};
-    info.ResultCode = 0;
+    info.ResultCode = eos_result::kSuccess;
     info.ClientData = job->clientData;
     info.LocalUserId = const_cast<char*>(kEpicId);
     info.SelectedAccountId = const_cast<char*>(kEpicId);
-    shim_log("proxy: auth: login callback result=%d user=%s", info.ResultCode, kEpicId);
+    shim_log("proxy: auth: login callback result=%d user=%s", info.ResultCode,
+             kEpicId);
     job->callback(&info);
 
     delete job;
+    g_worker_context = false;
+    finish_worker(module);
     return 0;
 }
 
@@ -207,17 +180,16 @@ extern "C" const char* EOS_GetVersion(void) {
 
 extern "C" void* EOS_Platform_Create(const void*) {
     stub("EOS_Platform_Create");
+    // Publish an idle state and start the corner badge, so a loaded shim with
+    // no session is distinguishable from a missing one.
+    anticheat_publish::publish_idle();
+    anticheat_badge::start();
     return &e1::g_platform;
 }
 
 extern "C" std::int32_t EOS_Platform_Tick(void*) {
-    // The game's per-frame call. The measured duration is the whole call, and
-    // the start time drives the published tick rate.
-    const std::uint64_t tick_t0 = PerfWindow::now_us();
-    const std::int32_t result = stub("EOS_Platform_Tick");
-    if (g_pump) g_pump();
-    shim_diag_tick(tick_t0, PerfWindow::since_us(tick_t0), g_pump != nullptr);
-    return result;
+    // The game's per-frame call. Everything here runs on the game's main thread.
+    return stub("EOS_Platform_Tick");
 }
 
 extern "C" void EOS_Platform_Release(void*) {
@@ -225,6 +197,8 @@ extern "C" void EOS_Platform_Release(void*) {
 }
 
 extern "C" std::int32_t EOS_Shutdown(void) {
+    anticheat_badge::stop();
+    shutdown_workers();
     return stub("EOS_Shutdown");
 }
 
@@ -236,9 +210,7 @@ extern "C" std::int32_t EOS_Shutdown(void) {
 
 EOS_INTERFACE_GETTER(EOS_Platform_GetConnectInterface, g_connect)
 EOS_INTERFACE_GETTER(EOS_Platform_GetAuthInterface, g_auth)
-// The anti-cheat interface is the one getter that may answer NULL: EOSSHIM_AC=null
-// reports that this client has no anti-cheat, which is the only client-side
-// state a host can be told apart from "anti-cheat is broken".
+// The anti-cheat interface is the one getter that may answer NULL.
 extern "C" void* EOS_Platform_GetAntiCheatClientInterface(void*) {
     stub("EOS_Platform_GetAntiCheatClientInterface");
     if (!shim_anticheat_interface_available()) return nullptr;
@@ -257,27 +229,21 @@ extern "C" std::int32_t EOS_Connect_Login(void*, const e1::LoginOptions*,
                  eos_result::kInvalidParameters);
         return eos_result::kInvalidParameters;
     }
-    auto* job = new e1::LoginJob{clientData, callback};
-    HANDLE thread = CreateThread(nullptr, 0, e1::login_thread, job, 0, nullptr);
-    if (!thread) {
-        shim_log("proxy: connect: login thread failed error=%lu", GetLastError());
+    auto* job = new e1::LoginJob{clientData, callback, nullptr};
+    if (!start_worker<e1::LoginJob, e1::login_thread>(job)) {
+        shim_log("proxy: connect: login worker unavailable result=%d error=%lu",
+                 eos_result::kInvalidParameters, GetLastError());
         delete job;
         return eos_result::kInvalidParameters;
     }
-    CloseHandle(thread);
     return eos_result::kSuccess;
 }
 
-// EOS_ELoginStatus EOS_Connect_GetLoginStatus(EOS_HConnect, EOS_ProductUserId):
-// two arguments, the status is the return value. There is no out pointer.
 extern "C" std::int32_t EOS_Connect_GetLoginStatus(void*, void*) {
     stub("EOS_Connect_GetLoginStatus");
     return eos_result::kLoginStatusLoggedIn;
 }
 
-// EOS "Copy" APIs return an allocated object through a ** parameter; the game
-// releases it later with the matching *_Release. Writing a struct directly into
-// the out slot corrupts the caller's pointer.
 extern "C" std::int32_t EOS_Connect_CopyIdToken(void*, const e1::CopyIdTokenOptions*,
                                                 e1::IdToken** out) {
     stub("EOS_Connect_CopyIdToken");
@@ -299,7 +265,8 @@ extern "C" void EOS_Connect_IdToken_Release(e1::IdToken* token) {
     delete token;
 }
 
-extern "C" std::uint64_t EOS_Connect_AddNotifyAuthExpiration(void*, const void*, void*, void*) {
+extern "C" std::uint64_t EOS_Connect_AddNotifyAuthExpiration(void*, const void*, void*,
+                                                             void*) {
     stub("EOS_Connect_AddNotifyAuthExpiration");
     return 1;
 }
@@ -314,37 +281,35 @@ extern "C" std::int32_t EOS_Auth_Login(void*, const e1::AuthLoginOptions*,
                  eos_result::kInvalidParameters);
         return eos_result::kInvalidParameters;
     }
-    auto* job = new e1::AuthJob{clientData, callback};
-    HANDLE thread = CreateThread(nullptr, 0, e1::auth_thread, job, 0, nullptr);
-    if (!thread) {
-        shim_log("proxy: auth: login thread failed error=%lu", GetLastError());
+    auto* job = new e1::AuthJob{clientData, callback, nullptr};
+    if (!start_worker<e1::AuthJob, e1::auth_thread>(job)) {
+        shim_log("proxy: auth: login worker unavailable result=%d error=%lu",
+                 eos_result::kInvalidParameters, GetLastError());
         delete job;
         return eos_result::kInvalidParameters;
     }
-    CloseHandle(thread);
     return eos_result::kSuccess;
 }
 
-// EOS_ELoginStatus EOS_Auth_GetLoginStatus(EOS_HAuth, EOS_EpicAccountId): the
-// status is the return value, like the connect variant.
 extern "C" std::int32_t EOS_Auth_GetLoginStatus(void*, void*) {
     stub("EOS_Auth_GetLoginStatus");
     return eos_result::kLoginStatusLoggedIn;
 }
 
-extern "C" std::int32_t EOS_Auth_CopyUserAuthToken(void*, const e1::CopyUserAuthTokenOptions*,
-                                                   e1::AuthToken** out) {
+extern "C" std::int32_t EOS_Auth_CopyUserAuthToken(
+    void*, const e1::CopyUserAuthTokenOptions*, void* local_user_id,
+    e1::AuthToken** out) {
     stub("EOS_Auth_CopyUserAuthToken");
-    if (!out) {
-        shim_log("proxy: auth: copy user auth token refused: no out slot result=%d",
-                 eos_result::kInvalidParameters);
+    if (!local_user_id || !out) {
+        shim_log("proxy: auth: copy user auth token refused: user=%p out=%p result=%d",
+                 local_user_id, out, eos_result::kInvalidParameters);
         return eos_result::kInvalidParameters;
     }
     auto* token = new e1::AuthToken{};
-    token->ApiVersion = 1;
+    token->ApiVersion = e1::kAuthTokenApiLatest;
     token->App = "RobRun";
     token->ClientId = "emulator";
-    token->AccountId = const_cast<char*>(e1::kEpicId);
+    token->AccountId = local_user_id;
     token->AccessToken = "emulator-access-token";
     token->ExpiresIn = 3600.0;
     token->ExpiresAt = e1::kTokenExpiresAt;
@@ -362,6 +327,7 @@ extern "C" void* EOS_Auth_GetLoggedInAccountByIndex(void*, std::int32_t index) {
 }
 
 extern "C" std::int32_t EOS_Auth_GetLoggedInAccountsCount(void*) {
+    stub("EOS_Auth_GetLoggedInAccountsCount");
     return 1;
 }
 
@@ -372,20 +338,19 @@ extern "C" void EOS_Auth_Token_Release(e1::AuthToken* token) {
 
 extern "C" void* EOS_EpicAccountId_FromString(const char* value) {
     stub("EOS_EpicAccountId_FromString");
-    if (!value || std::strlen(value) != 32) {
-        return nullptr;
-    }
+    if (!value || std::strlen(value) != 32) return nullptr;
     return const_cast<char*>(e1::kEpicId);
 }
 
-extern "C" std::int32_t EOS_EpicAccountId_ToString(void*, char* buffer, std::int32_t* length) {
+extern "C" std::int32_t EOS_EpicAccountId_ToString(void*, char* buffer,
+                                                   std::int32_t* length) {
     stub("EOS_EpicAccountId_ToString");
     const std::int32_t offered = length ? *length : -1;
     const std::int32_t result =
         eos_result::copy_id_string(e1::kEpicId, sizeof e1::kEpicId, buffer, length);
     if (result != eos_result::kSuccess) {
-        shim_log("proxy: ids: epic account to-string result=%d offered=%d need=%zu", result,
-                 offered, sizeof e1::kEpicId);
+        shim_log("proxy: ids: epic account to-string result=%d offered=%d need=%zu",
+                 result, offered, sizeof e1::kEpicId);
     }
     return result;
 }
@@ -394,49 +359,43 @@ extern "C" std::int32_t EOS_EpicAccountId_ToString(void*, char* buffer, std::int
 
 extern "C" void* EOS_ProductUserId_FromString(const char* value) {
     stub("EOS_ProductUserId_FromString");
-    if (!value || std::strlen(value) != 32) {
-        return nullptr;
-    }
+    if (!value || std::strlen(value) != 32) return nullptr;
     return const_cast<char*>(e1::kUserId);
 }
 
-// EOS_Bool: non-zero means valid. Returning 0 here makes the game discard the
-// user id we just handed it in the login callback.
 extern "C" std::int32_t EOS_ProductUserId_IsValid(const char* value) {
-    return value ? 1 : 0;
+    return e1::valid_id_handle(value) ? 1 : 0;
 }
-
 extern "C" std::int32_t EOS_EpicAccountId_IsValid(const char* value) {
-    return value ? 1 : 0;
+    return e1::valid_id_handle(value) ? 1 : 0;
 }
 
-// EOS_Bool: true when the operation finished. Only "will retry" is incomplete.
 extern "C" std::int32_t EOS_EResult_IsOperationComplete(std::int32_t result) {
     return eos_result::operation_complete(result) ? 1 : 0;
 }
 
-extern "C" std::int32_t EOS_ProductUserId_ToString(void*, char* buffer, std::int32_t* length) {
+extern "C" std::int32_t EOS_ProductUserId_ToString(void*, char* buffer,
+                                                   std::int32_t* length) {
     stub("EOS_ProductUserId_ToString");
     const std::int32_t offered = length ? *length : -1;
     const std::int32_t result =
         eos_result::copy_id_string(e1::kUserId, sizeof e1::kUserId, buffer, length);
     if (result != eos_result::kSuccess) {
-        shim_log("proxy: ids: product user to-string result=%d offered=%d need=%zu", result,
-                 offered, sizeof e1::kUserId);
+        shim_log("proxy: ids: product user to-string result=%d offered=%d need=%zu",
+                 result, offered, sizeof e1::kUserId);
     }
     return result;
 }
 
-// -- anti-cheat -------------------------------------------------------------
-//
-// The session calls live in abi/anticheat.cpp: they carry the message plumbing
-// and the EOSSHIM_AC policy. Only the interface getter stays here, with the
-// other platform getters.
-
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
+        g_module = module;
         DisableThreadLibraryCalls(module);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        // Worker module references make an explicit unload wait for callbacks.
+        // Process termination needs no wait, and waiting here would run under
+        // the loader lock.
+        shim_restore_fault_filter();
     }
     return TRUE;
 }
-

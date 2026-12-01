@@ -26,12 +26,12 @@ if not exist "%OBJ%" mkdir "%OBJ%"
 if not exist bin mkdir bin
 
 echo [*] compiling
-cl /nologo /LD /MD /O2 /EHsc /W3 /DNDEBUG /Isrc /I..\shared\include /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 ^
-   src\core\boot.cpp src\core\diag.cpp src\abi\eos.cpp ^
-   src\abi\anticheat.cpp src\abi\anticheat_policy.cpp src\abi\eos_result.cpp src\core\tick_rate.cpp src\core\fault_site.cpp ^
+cl /nologo /LD /MD /O2 /EHsc /W3 /DNDEBUG /Isrc /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 ^
+   src\core\boot.cpp src\abi\eos.cpp ^
+   src\abi\anticheat.cpp src\abi\anticheat_policy.cpp src\abi\anticheat_publish.cpp src\abi\anticheat_badge.cpp src\abi\eos_result.cpp ^
    /Fo"%OBJ%"\ /Fd"%OBJ%\shim.pdb" ^
    /link /DEF:src\exports.def /OUT:"%OBJ%\EOSSDK-Win64-Shipping.dll" ^
-   /OPT:NOICF /INCREMENTAL:NO
+   /OPT:NOICF /INCREMENTAL:NO gdi32.lib user32.lib
 if errorlevel 1 (
     echo [!] build failed
     exit /b 1
@@ -43,6 +43,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
+copy /y data\eosshim-ac.txt bin\ >nul
+if errorlevel 1 (
+    echo [!] copy of the anti-cheat policy failed
+    exit /b 1
+)
+
 echo.
 echo [ok] bin\EOSSDK-Win64-Shipping.dll
+echo [ok] bin\eosshim-ac.txt
 endlocal
