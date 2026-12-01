@@ -43,8 +43,9 @@ The installer:
 - verifies the installed copy and that the anti-cheat badge is compiled in.
 
 The badge sits in the **top-right corner** of the work area: grey `NO SESSION`,
-amber `WAITING`/`UNPROTECTED`, green `UNDETECTED`, red `DETECTED` (the host's
-kick countdown). It is always on top; run the game **borderless or windowed**,
+amber `WAITING`/`UNPROTECTED`/`NO CHALLENGE`, red `DETECTED` (the host's kick
+countdown). Silence is not proof of safety: a host can 403 without ever
+challenging. It is always on top; run the game **borderless or windowed**,
 because a topmost window cannot cover exclusive fullscreen.
 
 If the game lives outside the detected libraries:

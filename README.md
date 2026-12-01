@@ -11,7 +11,7 @@ locally.
 ## Quick start
 
 ```sh
-./install       # build, test, find Steam, install; top-right UNDETECTED/DETECTED badge
+./install       # build, test, find Steam, install; top-right NO CHALLENGE/DETECTED badge
 ./build.sh      # MinGW cross-build only -> shim/bin/EOSSDK-Win64-Shipping.dll
 ./tests/run.sh  # host suite: expect 7/7 green
 ./reset-prefs   # move player_prefs aside so the next launch starts clean
@@ -49,8 +49,9 @@ checks the badge is compiled in. Launch from Steam.
 | `probe:<hex>` | fixed bytes | experiments |
 | `noiface` | — | dead end, crashes |
 
-Badge: grey `NO SESSION`, amber `WAITING`/`UNPROTECTED`, green `UNDETECTED`,
-red `DETECTED` (= kick countdown). Needs borderless/windowed.
+Badge: grey `NO SESSION`, amber `WAITING`/`UNPROTECTED`/`NO CHALLENGE`, red
+`DETECTED` (= kick countdown). Silence is not proof of safety: a host can 403
+without ever challenging. Needs borderless/windowed.
 
 ## Logs
 

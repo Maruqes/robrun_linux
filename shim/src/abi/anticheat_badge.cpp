@@ -22,7 +22,6 @@ constexpr DWORD k_poll_ms = 250;
 
 constexpr COLORREF k_face = RGB(11, 13, 17);
 constexpr COLORREF k_muted = RGB(140, 150, 164);
-constexpr COLORREF k_good = RGB(72, 211, 173);
 constexpr COLORREF k_warn = RGB(240, 184, 88);
 constexpr COLORREF k_bad = RGB(240, 104, 104);
 
@@ -42,8 +41,8 @@ struct Visual {
 
 Visual visual_for(bg_ac_indicator indicator) {
     switch (indicator) {
-        case BG_AC_INDICATOR_UNDETECTED:
-            return {"UNDETECTED", k_good};
+        case BG_AC_INDICATOR_NO_CHALLENGE:
+            return {"NO CHALLENGE", k_warn};
         case BG_AC_INDICATOR_DETECTED:
             return {"DETECTED", k_bad};
         case BG_AC_INDICATOR_WAITING:

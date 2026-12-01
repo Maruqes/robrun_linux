@@ -2,8 +2,10 @@
 //
 // The enforcing host sends a 24-byte challenge every ~3 s and waits for an EAC
 // attestation the shim cannot produce, then disconnects after ~73 s. The badge
-// shows this function's answer, so a challenge must turn the badge red at once:
-// green at the kick is the failure this test exists to prevent.
+// shows this function's answer, so a challenge must turn it red at once.
+// Silence must never turn it green: an enforcing host can also disconnect with
+// 403 without sending a single challenge (2026-11-28 and 2026-12-01), so the
+// quiet state is a warning, not a safety claim.
 #include "abi/bg_anticheat.h"
 
 #include <cstddef>
@@ -69,15 +71,17 @@ int main() {
     check(judge(60000, refused) == BG_AC_INDICATOR_UNPROTECTED,
           "a refused session is named unprotected");
 
-    // A session with no challenge is waiting, then green: the server does not
-    // run the anti-cheat half, which is the only state that survives.
+    // A session with no challenge waits, then names the silence. Silence is
+    // not proof of safety: a host can 403 without ever challenging.
     bg_ac_state quiet = session_at(1000);
     check(judge(1000, quiet) == BG_AC_INDICATOR_WAITING,
           "a fresh session waits for its first challenge");
     check(judge(1000 + BG_AC_QUIET_MS, quiet) == BG_AC_INDICATOR_WAITING,
           "the quiet window includes its last millisecond");
-    check(judge(1000 + BG_AC_QUIET_MS + 1, quiet) == BG_AC_INDICATOR_UNDETECTED,
-          "a session the server never challenges is safe");
+    check(judge(1000 + BG_AC_QUIET_MS + 1, quiet) == BG_AC_INDICATOR_NO_CHALLENGE,
+          "silence after the quiet window is not called safe");
+    check(judge(1000 + 90000, quiet) == BG_AC_INDICATOR_NO_CHALLENGE,
+          "a silent session past the 403 window is still not safe");
     check(judge(500, session_at(1000)) == BG_AC_INDICATOR_WAITING,
           "a begin time ahead of the clock is a sampling gap");
 
