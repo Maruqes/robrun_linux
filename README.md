@@ -11,7 +11,7 @@ locally.
 ## Quick start
 
 ```sh
-./install       # build, test, find Steam, install; top-right NO CHALLENGE/DETECTED badge
+./install       # build, test, find Steam, install
 ./build.sh      # MinGW cross-build only -> shim/bin/EOSSDK-Win64-Shipping.dll
 ./tests/run.sh  # host suite: expect 7/7 green
 ./reset-prefs   # move player_prefs aside so the next launch starts clean
@@ -19,7 +19,7 @@ locally.
 
 Install details: [INSTALL.md](INSTALL.md). The installer backs up the game's
 original DLL, copies the built one into `ROB RUN_Data/Plugins/x86_64/`, and
-checks the badge is compiled in. Launch from Steam.
+verifies the installed copy and its anti-cheat state. Launch from Steam.
 
 ## Status
 
@@ -33,7 +33,7 @@ checks the badge is compiled in. Launch from Steam.
 ## What it is
 
 - `shim/src/core/` — log, stub, fault line, worker lifecycle.
-- `shim/src/abi/` — EOS surface, ABI, result codes, anti-cheat, badge.
+- `shim/src/abi/` — EOS surface, ABI, result codes, anti-cheat.
 - `shim/src/exports.*` — generated (685 names). **Never edit by hand.**
 - `shim/tools/gen_stubs.py` — regenerates from `shim/data/eos-proxy.def`.
 
@@ -49,9 +49,9 @@ checks the badge is compiled in. Launch from Steam.
 | `probe:<hex>` | fixed bytes | experiments |
 | `noiface` | — | dead end, crashes |
 
-Badge: grey `NO SESSION`, amber `WAITING`/`UNPROTECTED`/`NO CHALLENGE`, red
-`DETECTED` (= kick countdown). Silence is not proof of safety: a host can 403
-without ever challenging. Needs borderless/windowed.
+The shim draws nothing on screen. The session counters are written to the
+`Local\RobRun.AntiCheat.v1` section and logged to `eos-shim.log`. Silence is not
+proof of safety: a host can 403 without ever challenging.
 
 ## Logs
 

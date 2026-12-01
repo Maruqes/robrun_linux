@@ -34,10 +34,9 @@ echo "[*] building shim"
     -o bin/EOSSDK-Win64-Shipping.dll \
     src/core/boot.cpp src/abi/eos.cpp \
     src/abi/anticheat.cpp src/abi/anticheat_policy.cpp src/abi/anticheat_publish.cpp \
-    src/abi/anticheat_badge.cpp src/abi/eos_result.cpp \
+    src/abi/eos_result.cpp \
     src/exports.def \
     -static -static-libgcc -static-libstdc++ -s \
-    -lgdi32 -luser32 \
     -Wl,--no-insert-timestamp
 
 cp data/eosshim-ac.txt bin/eosshim-ac.txt

@@ -1,20 +1,20 @@
 /*
- * bg_anticheat.h - the anti-cheat session state and the badge verdict.
+ * bg_anticheat.h - the anti-cheat session state published for readers.
  *
  * The shim is the only component that sees the client half of EOS anti-cheat:
  * the game begins a session, the server challenges it, and the shim answers.
- * The counters are kept in one seqlock-protected block and a small window in
- * the corner of the screen reports what they mean.
+ * The counters are kept in one seqlock-protected block in a named section any
+ * local reader can map.
  *
  * A challenge is not a heartbeat. The enforcing host sends a 24-byte challenge
  * every few seconds and waits for the EAC attestation through the game's send
  * callback. This shim cannot produce one, so the first challenge starts the
  * host's countdown to a disconnect. Silence is not proof of safety: a host can
  * disconnect a silent session with 403 without ever sending a challenge
- * (observed 2026-11-28 and 2026-12-01), so the badge never claims the client
- * is undetected merely because no challenge arrived.
+ * (observed 2026-11-28 and 2026-12-01). The state records what happened, not a
+ * verdict.
  *
- * Platform-free: the host suite checks the verdict function and the layout.
+ * Platform-free: the host suite checks the layout.
  */
 #ifndef BG_ANTICHEAT_H
 #define BG_ANTICHEAT_H
@@ -24,12 +24,6 @@
 #define BG_AC_MAGIC 0x42474143u /* "BGAC" */
 #define BG_AC_VERSION 1u
 #define BG_AC_SECTION "Local\\RobRun.AntiCheat.v1"
-
-/* How long a begun session waits before the badge names the silence. An
- * enforcing host usually challenges within seconds, but it can also send 403
- * without any challenge (observed 2026-11-28 and 2026-12-01), so this is a
- * display threshold, not a safety threshold. */
-#define BG_AC_QUIET_MS 15000u
 
 #if defined(_MSC_VER)
 #  include <intrin.h>
@@ -63,42 +57,5 @@ typedef struct {
     bg_ac_header header;
     bg_ac_state state;
 } bg_ac_block;
-
-/* What the badge shows. */
-typedef enum {
-    BG_AC_INDICATOR_NONE = 0,     /* no session yet */
-    BG_AC_INDICATOR_UNPROTECTED,  /* BeginSession was refused: no protection at all */
-    BG_AC_INDICATOR_WAITING,      /* session begun, still inside the quiet window */
-    BG_AC_INDICATOR_NO_CHALLENGE, /* silence: no challenge, but no proof of safety */
-    BG_AC_INDICATOR_DETECTED      /* a challenge arrived: the kick countdown */
-} bg_ac_indicator;
-
-/* The whole decision, so the badge and the host suite share one definition.
- * `now_ms` is GetTickCount64, the same clock in every process of the session.
- *
- * Silence never earns a green verdict. A host that does not challenge can
- * still disconnect the session with 403 — the 2026-11-28 `null` run and the
- * 2026-12-01 session both ended that way with zero `recv` lines — so after the
- * quiet window the badge says `NO CHALLENGE` in warning colour, not
- * `UNDETECTED`.
- */
-static inline bg_ac_indicator bg_ac_indicate(uint64_t now_ms, const bg_ac_state* state) {
-    if (!state) return BG_AC_INDICATOR_NONE;
-
-    /* The policy refused BeginSession, so no challenge can ever arrive. That is
-     * a configuration state, not a kick. */
-    if (!state->session)
-        return state->refused ? BG_AC_INDICATOR_UNPROTECTED : BG_AC_INDICATOR_NONE;
-
-    /* A challenge the shim cannot answer is the host's kick countdown. */
-    if (state->challenges != 0) return BG_AC_INDICATOR_DETECTED;
-
-    /* No challenge yet: waiting, then name the silence. It is evidence the
-     * server is not challenging, not evidence that it will not kick. A begin
-     * time ahead of now is a sampling gap. */
-    if (now_ms < state->began_ms) return BG_AC_INDICATOR_WAITING;
-    if (now_ms - state->began_ms <= BG_AC_QUIET_MS) return BG_AC_INDICATOR_WAITING;
-    return BG_AC_INDICATOR_NO_CHALLENGE;
-}
 
 #endif

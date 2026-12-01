@@ -28,10 +28,10 @@ if not exist bin mkdir bin
 echo [*] compiling
 cl /nologo /LD /MD /O2 /EHsc /W3 /DNDEBUG /Isrc /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 ^
    src\core\boot.cpp src\abi\eos.cpp ^
-   src\abi\anticheat.cpp src\abi\anticheat_policy.cpp src\abi\anticheat_publish.cpp src\abi\anticheat_badge.cpp src\abi\eos_result.cpp ^
+   src\abi\anticheat.cpp src\abi\anticheat_policy.cpp src\abi\anticheat_publish.cpp src\abi\eos_result.cpp ^
    /Fo"%OBJ%"\ /Fd"%OBJ%\shim.pdb" ^
    /link /DEF:src\exports.def /OUT:"%OBJ%\EOSSDK-Win64-Shipping.dll" ^
-   /OPT:NOICF /INCREMENTAL:NO gdi32.lib user32.lib
+   /OPT:NOICF /INCREMENTAL:NO
 if errorlevel 1 (
     echo [!] build failed
     exit /b 1

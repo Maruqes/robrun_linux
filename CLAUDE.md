@@ -13,7 +13,7 @@ and answers the game's Epic Online Services calls locally.
   id-to-string copy contract), `abi/anticheat.cpp` + `abi/anticheat_policy.cpp`
   + `abi/anticheat_notifications.hpp` (anti-cheat client surface, mode policy
   and callback registry), `abi/anticheat_publish.cpp` + `abi/bg_anticheat.h`
-  (session state and verdict), `abi/anticheat_badge.cpp` (the top-right badge).
+  (session state and the published section).
 - `install` — builds, discovers Steam/Proton, backs up and installs the DLL, or
   uninstalls. `tests/` — host suite for the platform-free units: `tests/run.sh`.
 

@@ -12,7 +12,6 @@
 #define _CRT_SECURE_NO_WARNINGS
 
 #include "abi/anticheat.hpp"
-#include "abi/anticheat_badge.hpp"
 #include "abi/anticheat_publish.hpp"
 #include "abi/eos_result.hpp"
 #include "abi/eos_types.hpp"
@@ -208,10 +207,9 @@ extern "C" const char* EOS_GetVersion(void) {
 
 extern "C" void* EOS_Platform_Create(const void*) {
     stub("EOS_Platform_Create");
-    // Publish an idle state and start the top-right badge, so a loaded shim with
-    // no session is distinguishable from a missing one.
+    // Publish an idle state, so a loaded shim with no session is
+    // distinguishable from a missing one.
     anticheat_publish::publish_idle();
-    anticheat_badge::start();
     return &e1::g_platform;
 }
 
@@ -225,7 +223,6 @@ extern "C" void EOS_Platform_Release(void*) {
 }
 
 extern "C" std::int32_t EOS_Shutdown(void) {
-    anticheat_badge::stop();
     shutdown_workers();
     return stub("EOS_Shutdown");
 }

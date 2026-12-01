@@ -327,9 +327,9 @@ report_discovery() {
 # -- install / uninstall ----------------------------------------------------
 
 # Recognise a shim from strings only: the real SDK does not mention the log
-# file, the anti-cheat switch or the badge class.
+# file, the anti-cheat switch or the state section.
 is_shim() {
-    [ -f "$1" ] && grep -aqE 'RobRunAcBadge|eos-shim\.log|EOSSHIM_AC' "$1"
+    [ -f "$1" ] && grep -aqE 'eos-shim\.log|EOSSHIM_AC|RobRun\.AntiCheat' "$1"
 }
 
 confirm() {
@@ -382,9 +382,9 @@ install_shim() {
         say "wrote policy $(tr -d '[:space:]' <"$policy")"
     fi
 
-    grep -aq 'RobRunAcBadge' "$target" ||
-        die "the built DLL has no badge; refusing to claim it does"
-    say "badge is compiled in (top-right UNDETECTED/DETECTED)"
+    grep -aq 'RobRun.AntiCheat' "$target" ||
+        die "the built DLL has no anti-cheat state; refusing to claim it does"
+    say 'anti-cheat state is published (Local\RobRun.AntiCheat.v1)'
 }
 
 uninstall_shim() {
@@ -457,7 +457,6 @@ confirm "Install the shim into $game_dir?" || {
 install_shim
 
 printf '\n[ok] installed into %s\n' "$game_dir"
-printf '     badge: top-right of the screen, green UNDETECTED / red DETECTED\n'
-printf '            (borderless or windowed; topmost windows cannot cover exclusive fullscreen)\n'
+printf '     state: Local\\RobRun.AntiCheat.v1 (no on-screen overlay)\n'
 printf '     log:   %s\n' "$game_dir/eos-shim.log"
 printf '     undo:  ./install --uninstall\n'

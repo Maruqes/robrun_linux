@@ -195,8 +195,9 @@ bool send_to_server(const std::uint8_t* data, std::size_t len) {
     return true;
 }
 
-// Copies the session counters into the state the badge and any external reader
-// see. A failure to publish never changes the anti-cheat result the game gets.
+// Copies the session counters into the state the named section exposes to any
+// local reader. A failure to publish never changes the anti-cheat result the
+// game gets.
 void publish_state() {
     bg_ac_state snapshot{};
     {
@@ -233,7 +234,8 @@ extern "C" std::int32_t EOS_AntiCheatClient_BeginSession(void*,
     if (g_state.policy.mode == eos_ac::Mode::Null) {
         shim_log("proxy: anticheat: begin refused result=0x%x (ClientProtectionNotAvailable)",
                  eos_result::kClientProtectionNotAvailable);
-        // The badge shows this as an unprotected client, not as an idle one.
+        // The published state marks this as an unprotected client, not as an
+        // idle one.
         {
             std::lock_guard<std::mutex> guard(g_state.lock);
             g_state.refused = true;

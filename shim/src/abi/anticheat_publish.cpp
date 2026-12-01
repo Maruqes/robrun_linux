@@ -14,10 +14,8 @@ HANDLE g_mapping = nullptr;
 bg_ac_block* g_block = nullptr;
 bool g_failed = false;
 
-// The seqlock assumes one writer at a time and the badge thread reads the same
-// state, so both sides work under this lock.
+// The seqlock assumes one writer at a time, so every write holds this lock.
 std::mutex g_lock;
-bg_ac_state g_last{};
 
 bool open_section() {
     if (g_block) return true;
@@ -63,7 +61,6 @@ bool open_section() {
 
 // One write. Callers hold g_lock.
 void write_locked(const bg_ac_state& state) {
-    g_last = state;
     if (!g_block) return;
 
     bg_ac_state& out = g_block->state;
@@ -87,10 +84,7 @@ void write_locked(const bg_ac_state& state) {
 
 void publish(const bg_ac_state& state) {
     const std::lock_guard<std::mutex> guard(g_lock);
-    if (!open_section()) {
-        g_last = state;
-        return;
-    }
+    if (!open_section()) return;
     write_locked(state);
 }
 
@@ -99,11 +93,6 @@ void publish_idle() {
     if (!open_section()) return;
     if (g_block->state.session != 0 || g_block->state.challenges != 0) return;
     write_locked(bg_ac_state{});
-}
-
-void snapshot(bg_ac_state& out) {
-    const std::lock_guard<std::mutex> guard(g_lock);
-    out = g_last;
 }
 
 }  // namespace anticheat_publish

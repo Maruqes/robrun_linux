@@ -28,9 +28,8 @@ g++ -shared -O2 -Wall -Wextra -Wshadow ^
     -Isrc -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 ^
     -o bin\EOSSDK-Win64-Shipping.dll ^
     src\core\boot.cpp src\abi\eos.cpp ^
-    src\abi\anticheat.cpp src\abi\anticheat_policy.cpp src\abi\anticheat_publish.cpp src\abi\anticheat_badge.cpp src\abi\eos_result.cpp src\exports.def ^
+    src\abi\anticheat.cpp src\abi\anticheat_policy.cpp src\abi\anticheat_publish.cpp src\abi\eos_result.cpp src\exports.def ^
     -static -static-libgcc -static-libstdc++ ^
-    -lgdi32 -luser32 ^
     -Wl,--no-insert-timestamp
 if errorlevel 1 (
     echo [!] shim build failed

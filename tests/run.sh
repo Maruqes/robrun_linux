@@ -27,9 +27,9 @@ step "anticheat_policy_test"
     tests/anticheat_policy_test.cpp shim/src/abi/anticheat_policy.cpp
 "$OUT/anticheat_policy_test"
 
-step "anticheat_indicator_test"
-"$CXX" "${FLAGS[@]}" -o "$OUT/anticheat_indicator_test" tests/anticheat_indicator_test.cpp
-"$OUT/anticheat_indicator_test"
+step "anticheat_state_test"
+"$CXX" "${FLAGS[@]}" -o "$OUT/anticheat_state_test" tests/anticheat_state_test.cpp
+"$OUT/anticheat_state_test"
 
 step "anticheat_options_test"
 "$CXX" "${FLAGS[@]}" -o "$OUT/anticheat_options_test" tests/anticheat_options_test.cpp

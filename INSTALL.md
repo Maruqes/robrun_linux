@@ -40,13 +40,11 @@ The installer:
 - refuses to touch the folder while the game is running;
 - backs up the game's original DLL once as `EOSSDK-Win64-Shipping.dll.original`,
   then copies the shim and, when absent, a default `eosshim-ac.txt` (`off`);
-- verifies the installed copy and that the anti-cheat badge is compiled in.
+- verifies the installed copy and that the anti-cheat state is compiled in.
 
-The badge sits in the **top-right corner** of the work area: grey `NO SESSION`,
-amber `WAITING`/`UNPROTECTED`/`NO CHALLENGE`, red `DETECTED` (the host's kick
-countdown). Silence is not proof of safety: a host can 403 without ever
-challenging. It is always on top; run the game **borderless or windowed**,
-because a topmost window cannot cover exclusive fullscreen.
+The shim draws nothing on screen. Its anti-cheat session counters are published
+in the `Local\RobRun.AntiCheat.v1` section and logged to `eos-shim.log`. Silence
+is not proof of safety: a host can 403 without ever challenging.
 
 If the game lives outside the detected libraries:
 

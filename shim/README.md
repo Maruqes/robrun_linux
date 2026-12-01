@@ -65,15 +65,11 @@ file next to the DLL, which is the only way to set it on a Steam/Proton launch;
 the build copies `data/eosshim-ac.txt` (`off`) to `bin/`, and a missing file
 leaves the code default, `null`.
 
-## Anti-cheat badge
+## Anti-cheat state
 
-The shim draws a small always-on-top badge in the top-right corner of the work
-area on its own thread: amber `WAITING` for the first 15 s, amber `NO CHALLENGE`
-after that while the server stays silent, red `DETECTED` at the first challenge,
-amber `UNPROTECTED` when the policy refuses `BeginSession`, grey `NO SESSION`
-before a session. Silence is not proof of safety — a host can 403 without ever
-challenging — so the badge never claims the client is undetected. A challenge is
-a request for the EAC attestation; this shim cannot produce one, so red is the
-host's kick countdown, not a warning
-that can be cleared. A topmost window cannot cover exclusive fullscreen, so the
-game must run borderless or windowed.
+The shim draws nothing on screen. It publishes the anti-cheat session counters
+(`session`, `refused`, `mode`, `challenges`, `replies`, `gap_max_ms`) to the
+`Local\RobRun.AntiCheat.v1` section, so any local process can read them under the
+seqlock, and writes the same events to `eos-shim.log`. Silence is not proof of
+safety — a host can 403 without ever challenging — so a session with zero
+challenges is reported as silence, not as safe.
